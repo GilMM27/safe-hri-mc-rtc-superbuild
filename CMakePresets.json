@@ -41,6 +41,18 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
+        },
+        {
+            "name": "panoramics-live",
+            "displayName": "Local PANORAMICS live integration",
+            "inherits": [
+                "relwithdebinfo-notests"
+            ],
+            "cacheVariables": {
+                "MC_RTC_SUPERBUILD_OVERRIDE_mc_mujoco_GIT_TAG": "feat/panoramics-capsule-offline",
+                "MC_RTC_SUPERBUILD_OVERRIDE_kinova_position_SSM_PFL_controller_GIT_TAG": "feat/panoramics-live-integration",
+                "MC_RTC_SUPERBUILD_OVERRIDE_mc_rtc_GIT_TAG": "origin/feat/ssm-pfl-position-constraint"
+            }
         }
     ],
     "buildPresets": [
@@ -76,6 +88,14 @@
             "displayName": "Release (no tests)",
             "configurePreset": "release-notests",
             "configuration": "Release",
+            "targets": [
+                "install"
+            ]
+        },
+        {
+            "name": "panoramics-live",
+            "configurePreset": "panoramics-live",
+            "configuration": "RelWithDebInfo",
             "targets": [
                 "install"
             ]

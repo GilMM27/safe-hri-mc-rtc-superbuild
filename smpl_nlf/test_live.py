@@ -11,9 +11,9 @@ from scipy.spatial.transform import Rotation
 from .live import LiveFitter,write_packet,HEADER,recovery_tracker,install_resumed_orientation
 from .test_pipeline import CHECKPOINT
 
-PROBE=Path('/tmp/panoramics-smpl-native-build/smpl_live_input_probe')
-FIT=Path('/tmp/panoramics-smpl-validation/camera-fit')
-CACHE=Path('/tmp/panoramics-smpl-validation/camera-cache')
+PROBE=Path('/home/gilberto/workspace/build/smpl-native/smpl_live_input_probe')
+FIT=Path('/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/validation/camera-fit')
+CACHE=Path('/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/validation/camera-cache')
 
 class LiveContracts(unittest.TestCase):
     def test_resumed_orientation_requires_accepted_gate_and_same_stream(self):
@@ -93,8 +93,8 @@ class LiveContracts(unittest.TestCase):
                 hold_control=os.environ.get('SMPL_LIVE_HOLD_FOR_CONTROL')=='1'
                 packet=Path(folder)/'bridge.bin'
                 env=dict(os.environ,SMPLH_CACHE=str(CACHE),SMPL_LIVE_PATH=str(packet),SMPL_LIVE_TIMEOUT_S='2',SMPLH_ROBOT_GROUP='3',SMPLH_DISTANCE_EVERY='1',SMPLH_DISTANCE_MODE='sch_approx',SMPL_STATIONARY_ROBOT='1')
-                probe='/tmp/panoramics-smpl-native-build/smpl_live_bridge_probe'
-                with subprocess.Popen([probe,'/tmp/panoramics-smpl-live/scene.xml'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env=env) as process:
+                probe='/home/gilberto/workspace/build/smpl-native/smpl_live_bridge_probe'
+                with subprocess.Popen([probe,'/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/scene.xml'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env=env) as process:
                     def query():
                         process.stdin.write('update\n');process.stdin.flush();return json.loads(process.stdout.readline())
                     def wait_ready():

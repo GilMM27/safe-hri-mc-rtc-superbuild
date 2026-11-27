@@ -1,3 +1,5 @@
+For the normal installed workspace and live launch command, see [NORMAL_WORKSPACE.md](NORMAL_WORKSPACE.md).
+
 # Dense NLF → SMPL fitting → recorded replay
 
 This package lives in the isolated `panoramics-capsule-superbuild` worktree.
@@ -9,13 +11,13 @@ Set the paths for your installation:
 
 ```sh
 export PANORAMICS=/home/gilberto/repos/PANORAMICS_PRIVATE
-export INTEGRATION=/tmp/panoramics-capsule-superbuild
-export BRIDGE=/tmp/panoramics-capsule-mc-mujoco
+export INTEGRATION=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild
+export BRIDGE=/home/gilberto/workspace/src/mc_mujoco
 export PYTHONPATH="$INTEGRATION"
 export NLF_SMPL_CHECKPOINT="$PANORAMICS/models/pano2kinematics/nlf/nlf_l_multi_0.3.2.torchscript"
 export SMPL_TOPOLOGY=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/smplh/SMPLH_FEMALE.pkl
-export RESULT=/tmp/panoramics-smpl-validation
-export PYTHON=/tmp/panoramics-smpl-env/bin/python
+export RESULT=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/validation
+export PYTHON=/home/gilberto/.venvs/panoramics-smpl-live/bin/python
 ```
 
 A fresh fitting environment can be installed with Python 3.12:
@@ -50,7 +52,7 @@ cd "$PANORAMICS"
 
 "$PYTHON" -m smpl_nlf.fit --recording "$RESULT/new-recording" \
   --checkpoint "$NLF_SMPL_CHECKPOINT" --topology "$SMPL_TOPOLOGY" \
-  --placement /tmp/panoramics-placement.json --device cuda:0 --output "$RESULT/new-fit"
+  --placement /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/placement.json --device cuda:0 --output "$RESULT/new-fit"
 
 "$PYTHON" -m smpl_nlf.playback --fit "$RESULT/new-fit" --output "$RESULT/new-cache"
 "$PYTHON" -m smpl_nlf.scene \
@@ -86,16 +88,16 @@ suffice. No licensed model is redistributed by this package.
 ## Native validation and replay
 
 ```sh
-cmake -S "$INTEGRATION/smpl_nlf" -B /tmp/panoramics-smpl-native-build \
+cmake -S "$INTEGRATION/smpl_nlf" -B /home/gilberto/workspace/build/smpl-native \
   -DCMAKE_PREFIX_PATH=/home/gilberto/workspace/install \
   -DMC_MUJOCO_SOURCE_DIR="$BRIDGE/src" \
   -DMUJOCO_INCLUDE_DIR=/home/gilberto/.venvs/smplh-playback/lib/python3.12/site-packages/mujoco/include \
   -DMUJOCO_LIBRARY=/home/gilberto/.venvs/smplh-playback/lib/python3.12/site-packages/mujoco/libmujoco.so.3.5.0
-cmake --build /tmp/panoramics-smpl-native-build -j2
+cmake --build /home/gilberto/workspace/build/smpl-native -j2
 
 SMPLH_CACHE="$RESULT/new-cache" SMPLH_ROBOT_GROUP=3 SMPLH_DISTANCE_EVERY=1 \
 SMPLH_DISTANCE_MODE=fcl SMPL_VALIDATION_DISTANCES="$RESULT/new-validation/capsule-pairs.csv" \
-  /tmp/panoramics-smpl-native-build/smpl_native_smoke "$RESULT/new-scene.xml" \
+  /home/gilberto/workspace/build/smpl-native/smpl_native_smoke "$RESULT/new-scene.xml" \
   "$RESULT/new-validation/all-frames-schedule.txt"
 ```
 
@@ -119,15 +121,15 @@ the first source observation. SMPL does not loop implicitly.
 For the full simulator, configure/build the bridge with dedicated paths:
 
 ```sh
-cmake -S "$BRIDGE" -B /tmp/panoramics-smpl-mujoco-build \
+cmake -S "$BRIDGE" -B /home/gilberto/workspace/build/mc_mujoco \
   -DCMAKE_INSTALL_PREFIX=/tmp/panoramics-smpl-install \
   -DMC_MUJOCO_USER_DESTINATION="$RESULT/mc_mujoco" \
   -DCMAKE_PREFIX_PATH=/home/gilberto/workspace/install \
   -DMUJOCO_ROOT_DIR=/home/gilberto/workspace/build/superbuild/extensions/mujoco/mujoco-3.5.0 \
   -DCLI11_DIR=/home/gilberto/workspace/build/mc_mujoco/_deps/cli11_proj-build
-cmake --build /tmp/panoramics-smpl-mujoco-build -j2
+cmake --build /home/gilberto/workspace/build/mc_mujoco -j2
 SMPL_STATIONARY_ROBOT=1 SMPLH_CACHE="$RESULT/camera-cache" SMPLH_CONTACT_MODE=off SMPLH_ROBOT_GROUP=3 \
-  /tmp/panoramics-smpl-mujoco-build/src/mc_mujoco --sync --without-mc-rtc-gui \
+  /home/gilberto/workspace/build/mc_mujoco/src/mc_mujoco --sync --without-mc-rtc-gui \
   -f "$RESULT/mc_rtc.yaml"
 ```
 
@@ -175,14 +177,14 @@ Create a dedicated cache using `smpl_nlf.playback` and start the producer:
 
 ```sh
 "$PYTHON" -m smpl_nlf.playback --fit "$RESULT/camera-fit" \
-  --output /tmp/panoramics-smpl-live/cache
+  --output /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/cache
 "$PYTHON" -m smpl_nlf.live \
-  --live-shape-fit "$RESULT/camera-fit" --live-cache /tmp/panoramics-smpl-live/cache \
-  --live-placement /tmp/panoramics-placement.json --live-packet /tmp/panoramics-smpl-live/latest.bin \
+  --live-shape-fit "$RESULT/camera-fit" --live-cache /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/cache \
+  --live-placement /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/placement.json --live-packet /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/latest.bin \
   --panoramics-root "$PANORAMICS" --smpl-checkpoint "$NLF_SMPL_CHECKPOINT" \
   --smpl-output --config "$PANORAMICS/configs/runtime/panoramics_nlf_s.yaml" \
   --init-mode so3 --no-rtosim --live --shm-socket /tmp/panoramics_smpl_live_bgr.sock \
-  --device cuda:0 --output-root /tmp/panoramics-smpl-live/observations
+  --device cuda:0 --output-root /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/observations
 ```
 
 Start the task-owned Insta360 stream on that socket as described above. Briefly
@@ -191,11 +193,11 @@ hold a T-pose for initialization, then move naturally. The producer creates
 file exists, launch the visible simulator:
 
 ```sh
-SMPL_STATIONARY_ROBOT=1 SMPLH_CACHE=/tmp/panoramics-smpl-live/cache \
-SMPL_LIVE_PATH=/tmp/panoramics-smpl-live/latest.bin SMPL_LIVE_TIMEOUT_S=0.5 \
-SMPL_LIVE_STATUS_PATH=/tmp/panoramics-smpl-live/simulator-status.json \
+SMPL_STATIONARY_ROBOT=1 SMPLH_CACHE=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/cache \
+SMPL_LIVE_PATH=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/latest.bin SMPL_LIVE_TIMEOUT_S=0.5 \
+SMPL_LIVE_STATUS_PATH=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/simulator-status.json \
 SMPLH_CONTACT_MODE=off SMPLH_ROBOT_GROUP=3 SMPLH_DISTANCE_MODE=sch_approx \
-  /tmp/panoramics-smpl-mujoco-build/src/mc_mujoco --sync --without-mc-rtc-gui \
+  /home/gilberto/workspace/build/mc_mujoco/src/mc_mujoco --sync --without-mc-rtc-gui \
   -f "$RESULT/mc_rtc.yaml"
 ```
 
@@ -219,7 +221,7 @@ body positions and rotations. First/gap/invalid frames leave velocity unavailabl
 Run the cross-language transport and fixed-shape geometry checks with:
 
 ```sh
-cmake --build /tmp/panoramics-smpl-native-build -j2
+cmake --build /home/gilberto/workspace/build/smpl-native -j2
 "$PYTHON" -m unittest smpl_nlf.test_live -v
 ```
 
@@ -236,7 +238,7 @@ and image dimensions, reuses that rotation, and detects the current target
 with cubemap YOLO without requiring another T-pose. Use a new output directory.
 Omit this option after moving/reconnecting the camera, or for a fresh camera
 orientation initialization. The active run used:
-`--live-resume-initialization /tmp/panoramics-smpl-live/observations/run_manifest.json`
+`--live-resume-initialization /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/observations/run_manifest.json`
 and writes `observations-resumed/` with output in `producer-resumed.log`.
 
 See `LIVE_STATUS.md` for actual camera-to-GUI verification and measured
