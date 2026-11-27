@@ -65,7 +65,7 @@ in `simulator-status.json` and producer timing/residuals in
 
 Reproduction commands and packet contracts are in README.md under “Live fitted-
 pose streaming”. The runtime files and source archives are under
-`/tmp/panoramics-smpl-live`. Camera and simulator logs are `camera.log` and
+`/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live`. Camera and simulator logs are `camera.log` and
 `simulator.log`; test/build logs are saved beside them.
 
 Placement remains configured and uncalibrated. This live visualization does not
