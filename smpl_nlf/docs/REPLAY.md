@@ -1,6 +1,6 @@
 # Record and replay SMPL/NLF
 
-See the [live setup guide](README.md) for build prerequisites. Use the workflow
+See the [live setup guide](../README.md) for build prerequisites. Use the workflow
 below to generate the fixed-shape fit and playback cache consumed by the launcher.
 
 ## Record and fit
@@ -41,7 +41,7 @@ initialization.
 
 "$PYTHON" -m smpl_nlf.fit --recording "$RESULT/new-recording" \
   --checkpoint "$NLF_SMPL_CHECKPOINT" --topology "$SMPL_TOPOLOGY" \
-  --placement "$SUPERBUILD/smpl_nlf/kinova_camera_placement.example.json" \
+  --placement "$SUPERBUILD/smpl_nlf/config/kinova_camera_placement.example.json" \
   --device cuda:0 --output "$RESULT/new-fit"
 
 "$PYTHON" -m smpl_nlf.playback --fit "$RESULT/new-fit" --output "$RESULT/new-cache"
@@ -56,7 +56,7 @@ MUJOCO_GL=egl "$PYTHON" -m smpl_nlf.validate --recording "$RESULT/new-recording"
 
 ## Camera placement
 
-The default live placement is `smpl_nlf/kinova_camera_placement.example.json`:
+The default live placement is `smpl_nlf/config/kinova_camera_placement.example.json`:
 
 ```json
 {"camera_in_kinova_base": {"position_m": [0.8, 0.0, 0.15], "rpy_deg": [0, 0, 0]}}
@@ -96,7 +96,7 @@ Keep the robot still while capturing a frame. Then run the calibration command.
 
 ```sh
 "$PYTHON" -m smpl_nlf.localize_camera --landmarks landmarks.json \
-  --placement smpl_nlf/kinova_camera_placement.example.json \
+  --placement smpl_nlf/config/kinova_camera_placement.example.json \
   --output datasets/panoramics-smpl/placement-calibrated.json
 ```
 

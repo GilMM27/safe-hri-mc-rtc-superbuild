@@ -34,7 +34,7 @@ if(WITH_SMPL_NLF)
   endif()
   install(DIRECTORY ../smpl_nlf ../smplh_playback DESTINATION share/smpl_nlf/python COMPONENT SMPLNLF
           FILES_MATCHING PATTERN "*.py" PATTERN "*.yaml" PATTERN "*.example.json"
-          PATTERN "test_*.py" EXCLUDE PATTERN "__pycache__" EXCLUDE)
+          PATTERN "tests" EXCLUDE PATTERN "test_*.py" EXCLUDE PATTERN "__pycache__" EXCLUDE)
   install(FILES ../smpl_nlf/camera/CMakeLists.txt
           DESTINATION share/smpl_nlf/python/smpl_nlf/camera COMPONENT SMPLNLF)
   install(PROGRAMS ../smpl_nlf/smpl-nlf-live DESTINATION bin COMPONENT SMPLNLF)

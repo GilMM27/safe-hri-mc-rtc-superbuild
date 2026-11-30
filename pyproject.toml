@@ -13,7 +13,8 @@ dependencies = {file = "smpl_nlf/requirements.txt"}
 
 [tool.setuptools.packages.find]
 include = ["smpl_nlf*", "smplh_playback"]
+exclude = ["smpl_nlf.tests*"]
 
 [tool.setuptools.package-data]
-smpl_nlf = ["*.yaml", "*.example.json"]
+smpl_nlf = ["config/*.yaml", "config/*.example.json"]
 "smpl_nlf.camera" = ["*.yaml", "CMakeLists.txt"]

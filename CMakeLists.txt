@@ -137,7 +137,7 @@ option(WITH_SMPL_NLF "Build the Linux SMPL/NLF live integration" OFF)
 if(WITH_SMPL_NLF)
   find_package(Git REQUIRED)
   function(smpl_nlf_patch target name)
-    set(directory "${PROJECT_SOURCE_DIR}/smpl_nlf/native")
+    set(directory "${PROJECT_SOURCE_DIR}/smpl_nlf/native/patches")
     ExternalProject_Add_Step(${target} ${name}
       COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
               "-DSOURCE=<SOURCE_DIR>" "-DPATCH=${directory}/${name}.patch"

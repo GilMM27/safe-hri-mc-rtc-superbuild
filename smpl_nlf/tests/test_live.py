@@ -8,7 +8,7 @@ import unittest
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation
-from .live import LiveFitter,write_packet,HEADER,recovery_tracker,install_resumed_orientation
+from smpl_nlf.live import LiveFitter,write_packet,HEADER,recovery_tracker,install_resumed_orientation
 from .test_pipeline import CHECKPOINT, PANORAMICS_ROOT
 
 PROBE = os.environ.get('SMPL_NLF_PROBE')

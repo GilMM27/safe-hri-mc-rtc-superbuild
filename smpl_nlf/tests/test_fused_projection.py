@@ -2,14 +2,14 @@
 import unittest
 from pathlib import Path
 from .test_pipeline import PANORAMICS_ROOT
-from .panoramics import use_checkout
+from smpl_nlf.panoramics import use_checkout
 from types import SimpleNamespace
 
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation
 
-from .fused_projection import LivePhysicalSource, draw_compact_overlay, project_physical_erp
+from smpl_nlf.fused_projection import LivePhysicalSource, draw_compact_overlay, project_physical_erp
 
 
 class TestFusedProjection(unittest.TestCase):
@@ -103,8 +103,8 @@ class TestFusedProjection(unittest.TestCase):
         use_checkout(Path(PANORAMICS_ROOT))
         from analyses.so3_orientation.so3_adapter import RectifiedSource
         from pano2kinematics.methods.v2 import runner
-        from .async_output import AsyncV2OutputWriter
-        from .live import install_runner
+        from smpl_nlf.async_output import AsyncV2OutputWriter
+        from smpl_nlf.live import install_runner
 
         class Camera:
             is_live = True
