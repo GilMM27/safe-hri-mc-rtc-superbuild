@@ -22,6 +22,21 @@ LOCAL_PATH_OPTIONS = ('panoramics_root', 'fit', 'cache', 'placement',
                       'smpl_checkpoint', 'camera_config', 'run_root', 'producer_python')
 
 
+def stage_live_cache(source, cache, fit, placement):
+    """Prepare and validate the private live cache before any child can open it."""
+    from .live import cache_identity
+    from .scene import set_camera_marker
+
+    shutil.copytree(source, cache)
+    mesh = ET.parse(cache / 'human.xml')
+    for element in mesh.findall('./asset/mesh'):
+        if Path(element.get('file', '')).name == 'surface.obj':
+            element.set('file', 'surface.obj')
+    mesh.write(cache / 'human.xml')
+    set_camera_marker(cache / 'human.xml', json.loads(placement.read_text()))
+    cache_identity(fit, cache)
+
+
 def apply_local_config(parser, args):
     config_home = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
     path = (args.config or config_home / 'smpl-nlf/live.yaml').expanduser().resolve()
@@ -199,14 +214,7 @@ def main():
         shutil.copyfile(RESOURCES / 'kinova_controller.yaml',
                         config_dir / 'KinovaPositionSSMPFLController.yaml')
         if not args.simulator_only:
-            from .scene import set_camera_marker
-            shutil.copytree(args.cache, cache)
-            mesh = ET.parse(cache / 'human.xml')
-            for element in mesh.findall('./asset/mesh'):
-                if Path(element.get('file', '')).name == 'surface.obj':
-                    element.set('file', 'surface.obj')
-            mesh.write(cache / 'human.xml')
-            set_camera_marker(cache / 'human.xml', json.loads(args.placement.read_text()))
+            stage_live_cache(args.cache, cache, args.fit, args.placement)
         for name, command, cwd, child_env in commands:
             if name == 'camera':
                 if module.unix_socket_listening(Path(socket)):
