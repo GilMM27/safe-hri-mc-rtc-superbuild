@@ -8,6 +8,7 @@ import torch
 from scipy.spatial.transform import Rotation
 from .embedded import embedded_fitter
 from .observations import sanitize, validate_times
+from .placement import resolve_placement
 
 
 def load_recording(directory):
@@ -82,20 +83,21 @@ def fit_track(model,fitter,vertices,joints,vu,ju,device='cpu'):
 
 
 def place(result,configuration):
-    rotation=np.asarray(configuration['R_simulation_from_C0'],dtype=float)
-    target=np.asarray(configuration['initial_torso_position_m'],dtype=float)
-    if rotation.shape!=(3,3) or not np.isfinite(rotation).all() or not np.allclose(rotation.T@rotation,np.eye(3),atol=1e-6) or not np.isclose(np.linalg.det(rotation),1) or target.shape!=(3,) or not np.isfinite(target).all():
-        raise ValueError('Placement must be a finite proper rigid transform')
+    rotation,shift,target=resolve_placement(configuration)
     valid=result['valid']; ids=np.flatnonzero(valid)
     if not len(ids): raise ValueError('All frame fits failed')
-    anchor=result['joints'][ids[0],0].copy(); shift=target-rotation@anchor
+    if shift is None:
+        anchor=result['joints'][ids[0],0].copy(); shift=target-rotation@anchor
+        status='configured_not_calibrated'
+    else:
+        status='configured_camera_extrinsic' if 'camera_in_kinova_base' in configuration else 'calibrated_camera_extrinsic'
     # SMPL rotates about its shaped root, not the origin. Transform translation accordingly.
     rest_root=result['rest_joints'][0]
     result['translation_m'][valid]=(result['translation_m'][valid]+rest_root)@rotation.T+shift-rest_root
     roots=Rotation.from_rotvec(result['pose_rotvecs'][valid,:3]).as_matrix()
     result['pose_rotvecs'][valid,:3]=Rotation.from_matrix(rotation@roots).as_rotvec()
     for key in ('vertices','joints'): result[key][valid]=result[key][valid]@rotation.T+shift
-    return dict(rotation=rotation.tolist(),translation_m=shift.tolist(),status='configured_not_calibrated')
+    return dict(rotation=rotation.tolist(),translation_m=shift.tolist(),status=status)
 
 
 def main():

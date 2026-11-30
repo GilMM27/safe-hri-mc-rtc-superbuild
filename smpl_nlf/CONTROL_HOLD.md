@@ -8,6 +8,13 @@ against the robot's current simulator state. SSM/PFL receives those distances
 with zero **modeled** human velocity; this describes the frozen simulation
 model, not a measurement that the real person stopped moving.
 
+The MuJoCo overlay keeps the last completed distance arrows visible while the
+asynchronous worker measures a newly accepted pose, up to the controller's
+configured `MaxSampleAgeSeconds`. The controller applies its own sample-age and
+robot-witness checks. The live bridge probe reports
+`distance_sequence` and `distance_age_s`; a rising sequence during a producer
+pause verifies that the held pose is being remeasured against the robot.
+
 This is an explicit simulation policy. The default remains guarded mode when
 the environment flag is absent/0. Source tracking stays marked stale, and the
 GUI reports HELD for control / modeled human velocity zero. No human pose is

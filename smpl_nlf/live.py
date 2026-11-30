@@ -12,8 +12,10 @@ import time
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation
+from .panoramics import use_checkout
 from .embedded import embedded_fitter
 from .observations import sanitize
+from .placement import resolve_placement
 
 MAGIC=b'SMPLLV1\0'
 HEADER=struct.Struct('<8sQQddII64s')
@@ -64,11 +66,8 @@ class LiveFitter:
         if self.model.provenance['template_sha256']!=self.metadata['model']['template_sha256']:
             raise ValueError('Live fitting model and fixed-shape template differ')
         self.device=device;self.packet=Path(packet);self.session=secrets.randbits(63)
-        self.rotation=np.asarray(placement['R_simulation_from_C0'],dtype=float)
-        self.target=np.asarray(placement['initial_torso_position_m'],dtype=float)
-        if self.rotation.shape!=(3,3) or not np.isfinite(self.rotation).all() or not np.allclose(self.rotation.T@self.rotation,np.eye(3),atol=1e-6) or not np.isclose(np.linalg.det(self.rotation),1) or self.target.shape!=(3,) or not np.isfinite(self.target).all():
-            raise ValueError('Invalid configured live placement')
-        self.shift=None;self.condition=threading.Condition();self.pending=None;self.stopping=False
+        self.rotation,self.shift,self.target=resolve_placement(placement)
+        self.condition=threading.Condition();self.pending=None;self.stopping=False
         self.dropped=0;self.completed=0;self.thread=threading.Thread(target=self.run,name='smpl-live-fitter')
         self.packet.parent.mkdir(parents=True,exist_ok=True)
         self.sequence=0;self.metrics=self.packet.with_suffix('.producer.jsonl')
@@ -147,10 +146,21 @@ def recovery_tracker(base):
 
 def install_runner(live):
     from pano2kinematics.methods.v2 import runner
+    from pano2kinematics.methods.v2 import cubemap_initialization
+    from analyses.so3_orientation.so3_adapter import RectifiedSource
+    from .fused_projection import LivePhysicalSource, ReducedRectifiedViewer, draw_compact_overlay, project_physical_erp
+    from .async_output import AsyncV2OutputWriter
     original=runner._run_erp_source
     def run(source,**options):
         previous=options.get('prediction_output_callback');export=options['prediction_export_transform']
         options['target_lock_class']=recovery_tracker(options['target_lock_class'])
+        fused=(os.environ.get('SMPL_NLF_FUSED_PROJECTION','1')!='0' and
+               isinstance(source,RectifiedSource) and source.is_live and
+               str(options['device']).startswith('cuda'))
+        if fused:
+            source=LivePhysicalSource(source)
+            if options.get('frame_viewer') is not None:
+                options['frame_viewer']=ReducedRectifiedViewer(options['frame_viewer'],export.basis)
         physical=source.source
         def callback(**frame):
             result=previous(**frame) if previous is not None else None
@@ -158,7 +168,38 @@ def install_runner(live):
             live.submit(frame['prediction'],export.c0_from_cv(frame['state_used']),frame['timestamp_s'],received)
             return result
         options['prediction_output_callback']=callback
-        return original(source,**options)
+        if not fused:return original(source,**options)
+        original_project=runner._project_tangent
+        original_overlay=runner._draw_local_overlay
+        original_recover=cubemap_initialization.initialize_view_from_cubemap
+        original_yolo_recover=runner.initialize_live_view_from_yolo
+        original_writer=runner.V2OutputWriter
+        def project(frame,state,size,torch,device):
+            if source.physical_tracking:
+                return project_physical_erp(frame,state,size,export.basis,device)
+            return original_project(frame,state,size,torch,device)
+        def recover(recovery_source,frame,**kwargs):
+            if recovery_source is source and source.physical_tracking:
+                return source.recover(original_recover,frame,**kwargs)
+            return original_recover(recovery_source,frame,**kwargs)
+        def recover_yolo(recovery_source,frame,**kwargs):
+            if recovery_source is source and source.physical_tracking:
+                return source.recover(original_yolo_recover,frame,**kwargs)
+            return original_yolo_recover(recovery_source,frame,**kwargs)
+        runner._project_tangent=project
+        if os.environ.get('SMPL_NLF_ASYNC_OUTPUT','1')!='0':
+            runner.V2OutputWriter=AsyncV2OutputWriter
+        if options.get('frame_viewer') is not None and os.environ.get('SMPL_NLF_COMPACT_OVERLAY','1')!='0':
+            runner._draw_local_overlay=lambda *args,**kwargs:draw_compact_overlay(original_overlay,*args,**kwargs)
+        cubemap_initialization.initialize_view_from_cubemap=recover
+        runner.initialize_live_view_from_yolo=recover_yolo
+        try:return original(source,**options)
+        finally:
+            runner._project_tangent=original_project
+            runner._draw_local_overlay=original_overlay
+            runner.V2OutputWriter=original_writer
+            cubemap_initialization.initialize_view_from_cubemap=original_recover
+            runner.initialize_live_view_from_yolo=original_yolo_recover
     runner._run_erp_source=run
 
 
@@ -213,13 +254,15 @@ def main():
     for name in ('shape-fit','cache','placement','packet'):p.add_argument('--live-'+name,type=Path,required=True)
     p.add_argument('--panoramics-root',type=Path,required=True);p.add_argument('--smpl-checkpoint',type=Path,required=True)
     p.add_argument('--device',default='cuda:0')
+    p.add_argument('--live-fit-device',default='cpu')
     p.add_argument('--live-resume-initialization',type=Path)
     args,rest=p.parse_known_args()
     if '--smpl-output' not in rest:p.error('Live fitting requires --smpl-output')
     if '--live' not in rest:p.error('Live fitting requires a live camera source')
-    root=args.panoramics_root.resolve();sys.path[:0]=[str(root),str(root/'deps/pano2kinematics')]
+    root=args.panoramics_root.resolve();use_checkout(root)
     torch.set_num_threads(2)
-    live=LiveFitter(args.smpl_checkpoint,args.live_shape_fit,args.live_cache,json.loads(args.live_placement.read_text()),args.live_packet,args.device)
+    live=LiveFitter(args.smpl_checkpoint,args.live_shape_fit,args.live_cache,json.loads(args.live_placement.read_text()),
+                    args.live_packet,args.live_fit_device)
     install_runner(live)
     if args.live_resume_initialization is not None:install_resumed_orientation(args.live_resume_initialization)
     from . import record

@@ -133,7 +133,26 @@ if(UNIX
   include(cmake/linux-dependencies.cmake)
 endif()
 
+option(WITH_SMPL_NLF "Build the Linux SMPL/NLF live integration" OFF)
+if(WITH_SMPL_NLF)
+  find_package(Git REQUIRED)
+  function(smpl_nlf_patch target name)
+    set(directory "${PROJECT_SOURCE_DIR}/smpl_nlf/native")
+    ExternalProject_Add_Step(${target} ${name}
+      COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+              "-DSOURCE=<SOURCE_DIR>" "-DPATCH=${directory}/${name}.patch"
+              -P "${directory}/apply-patch.cmake"
+      DEPENDS "${directory}/${name}.patch" "${directory}/apply-patch.cmake"
+      DEPENDEES patch ${ARGN} DEPENDERS configure)
+    ExternalProject_Add_StepDependencies(${target} ${name} ${target}-submodule-update)
+  endfunction()
+endif()
+
 include(mc_rtc.cmake)
+if(WITH_SMPL_NLF)
+  enable_testing()
+  smpl_nlf_patch(mc_rtc mc_rtc-profile)
+endif()
 
 add_subdirectory(robots)
 

@@ -11,8 +11,9 @@ from .fit import fit_track,place,load_recording
 from .observations import dense_runtime,sanitize,validate_times
 from .playback import prepare,source_frame,MAGIC
 
-CHECKPOINT=os.environ.get('NLF_SMPL_CHECKPOINT','/home/gilberto/repos/PANORAMICS_PRIVATE/models/pano2kinematics/nlf/nlf_l_multi_0.3.2.torchscript')
-TOPOLOGY=os.environ.get('SMPL_TOPOLOGY','/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/smplh/SMPLH_FEMALE.pkl')
+CHECKPOINT = os.environ.get('NLF_SMPL_CHECKPOINT')
+TOPOLOGY = os.environ.get('SMPL_TOPOLOGY')
+PANORAMICS_ROOT = os.environ.get('PANORAMICS_ROOT')
 
 class Contracts(unittest.TestCase):
     def test_dense_query_and_preserved_tracking(self):
@@ -60,9 +61,10 @@ class Contracts(unittest.TestCase):
             np.savez(root/'sparse.npz',joints_camera_m=np.zeros((212,3)))
             with self.assertRaisesRegex(ValueError,'Not a dense SMPL recording'):load_recording(root)
 
+    @unittest.skipUnless(PANORAMICS_ROOT, 'Set PANORAMICS_ROOT for private integration tests')
     def test_single_camera_rotation(self):
         import sys
-        root=Path('/home/gilberto/repos/PANORAMICS_PRIVATE')
+        root=Path(PANORAMICS_ROOT)
         sys.path[:0]=[str(root),str(root/'deps/pano2kinematics')]
         from analyses.so3_orientation import so3_adapter
         original=so3_adapter.POINT_KEYS
@@ -80,6 +82,7 @@ class Contracts(unittest.TestCase):
             self.assertTrue(metadata['transform_applied_once'])
         finally:so3_adapter.POINT_KEYS=original
 
+@unittest.skipUnless(CHECKPOINT and TOPOLOGY, 'Set NLF_SMPL_CHECKPOINT and SMPL_TOPOLOGY')
 class Reconstruction(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

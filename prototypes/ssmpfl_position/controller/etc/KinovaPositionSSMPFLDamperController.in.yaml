@@ -55,6 +55,6 @@ constraints:
         { ForceMaxN: 130.0, StiffnessNPerM: 60000.0, DistanceMarginM: 0.05 }
 SSMPFL:
   # collision uses SMPL-H contact capsules; mesh uses the SMPL-H surface.
-  SeparationGeometry: collision
+  SeparationGeometry: mesh
   MaxSampleAgeSeconds: 0.25
   MaxModelWitnessErrorM: 0.25
