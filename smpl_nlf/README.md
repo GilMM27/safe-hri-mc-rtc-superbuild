@@ -159,8 +159,9 @@ SMPL_STATIONARY_ROBOT=1 SMPLH_CACHE="$RESULT/camera-cache" SMPLH_CONTACT_MODE=of
 Set `SMPL_STATIONARY_ROBOT=1` to restore the seven Kinova joint positions and
 zero their velocities before and after every physics step.
 
-Use the provided dedicated `mc_rtc.yaml` (KinovaHoldController, plugins disabled,
-GUI server disabled, isolated log directory), and `mc_mujoco/` configuration.
+Use a dedicated `mc_rtc.yaml` with `Enabled: KinovaPositionSSMPFLController`,
+plugins disabled, the GUI server disabled, and an isolated log directory.
+Use the dedicated `mc_mujoco/` configuration.
 Do not copy these settings over an active session's configuration. The bridge
 claims `HumanRobotDistance::Provider` and rejects an existing conflicting
 provider or an unowned pre-existing snapshot. Without a cache it does not
