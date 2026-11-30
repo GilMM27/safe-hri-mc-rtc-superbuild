@@ -59,3 +59,19 @@ headless throughput from 13.1 to 21.2 FPS. Runs with both viewers were strongly
 affected by target recovery and simulator load. See the separate
 [camera transport benchmark](../camera/BENCHMARK.md) for host-side latency
 measurements across camera profiles.
+
+## Integrated SSM+PFL constraint
+
+The position-level constraint passed the four focused mc_rtc test cases,
+including 1, 5, and 20 ms timesteps, hard and soft bounds, moving witnesses,
+zero directional mobility, invalid snapshots, and clearing. The production
+Kinova position controller passed its smoke test against the rebuilt library.
+
+In an earlier matched build with 98 pairs, the direct acceleration rows and
+the position-level constraint took 206.9 µs and 206.2 µs median per update,
+respectively. The raw rows matched exactly and the bounds differed by at most
+2.1e-16. The benchmark measured row updates only.
+
+A headless MuJoCo playback covered 44.3 seconds of simulation. After 14
+startup fallback samples, all 44,291 remaining samples had 98 active pairs
+and a successful solve. The minimum reported separation was 0.153 m.
