@@ -6,10 +6,10 @@ import unittest
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation
-from .embedded import embedded_fitter
-from .fit import fit_track,place,load_recording
-from .observations import dense_runtime,sanitize,validate_times
-from .playback import prepare,source_frame,MAGIC
+from smpl_nlf.embedded import embedded_fitter
+from smpl_nlf.fit import fit_track,place,load_recording
+from smpl_nlf.observations import dense_runtime,sanitize,validate_times
+from smpl_nlf.playback import prepare,source_frame,MAGIC
 
 CHECKPOINT = os.environ.get('NLF_SMPL_CHECKPOINT')
 TOPOLOGY = os.environ.get('SMPL_TOPOLOGY')

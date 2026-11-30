@@ -15,6 +15,7 @@ import time
 from uuid import uuid4
 
 RESOURCES = Path(__file__).resolve().parent
+CONFIG = RESOURCES / 'config'
 CAMERA_CONFIG = RESOURCES / 'camera/panoramics_nlf_s_2560.yaml'
 
 
@@ -54,7 +55,7 @@ def apply_local_config(parser, args):
                 parser.error(f'Expected a supported nonempty path for {key!r} in {path}')
             if getattr(args, key) is None:
                 setattr(args, key, (path.parent / Path(value).expanduser()).absolute())
-    args.placement = args.placement or RESOURCES / 'kinova_camera_placement.example.json'
+    args.placement = args.placement or CONFIG / 'kinova_camera_placement.example.json'
     args.camera_config = args.camera_config or CAMERA_CONFIG
     if args.cache is None:
         parser.error(f'Set cache in {path} or pass --cache')
@@ -203,15 +204,15 @@ def main():
     try:
         import yaml
 
-        profile = yaml.safe_load((RESOURCES / 'kinova_live.yaml').read_text())
+        profile = yaml.safe_load((CONFIG / 'kinova_live.yaml').read_text())
         profile.update(LogDirectory=str(live))
         profile['ControllerModulePaths'] = [str(live / 'controller')]
         profile['GUIServer']['IPC'] = {'Socket': str(gui_socket)}
         (live / 'mc_rtc.yaml').write_text(yaml.safe_dump(profile))
-        shutil.copyfile(RESOURCES / 'mujoco_live.yaml', live / 'mc_mujoco.yaml')
+        shutil.copyfile(CONFIG / 'mujoco_live.yaml', live / 'mc_mujoco.yaml')
         config_dir = live / 'controller/etc'
         config_dir.mkdir(parents=True)
-        shutil.copyfile(RESOURCES / 'kinova_controller.yaml',
+        shutil.copyfile(CONFIG / 'kinova_controller.yaml',
                         config_dir / 'KinovaPositionSSMPFLController.yaml')
         if not args.simulator_only:
             stage_live_cache(args.cache, cache, args.fit, args.placement)

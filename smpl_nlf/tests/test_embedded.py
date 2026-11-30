@@ -1,7 +1,7 @@
 import unittest
 from .test_pipeline import CHECKPOINT
 import torch
-from .embedded import embedded_fitter
+from smpl_nlf.embedded import embedded_fitter
 @unittest.skipUnless(CHECKPOINT, 'Set NLF_SMPL_CHECKPOINT')
 class EmbeddedFit(unittest.TestCase):
  def test_synthetic_reconstruction(self):
