@@ -10,12 +10,6 @@ import sys
 import threading
 import time
 import numpy as np
-import torch
-from scipy.spatial.transform import Rotation
-from .panoramics import use_checkout
-from .embedded import embedded_fitter
-from .observations import sanitize
-from .placement import resolve_placement
 
 MAGIC=b'SMPLLV1\0'
 HEADER=struct.Struct('<8sQQddII64s')
@@ -39,7 +33,13 @@ def cache_identity(fit,cache):
         if body is None or not np.allclose(np.fromstring(body.get('pos'),sep=' '),rest[joint]-rest[parents[joint]],atol=1e-7):
             raise ValueError('Live cache skeleton does not match the fixed shape')
     digest=hashlib.sha256(beta.tobytes()+rest.tobytes()+faces.tobytes()+metadata['model']['template_sha256'].encode()).hexdigest()
-    (cache/'live_identity.txt').write_text(digest+'\n')
+    identity=cache/'live_identity.txt'
+    temporary=identity.with_name(identity.name+f'.{os.getpid()}.tmp')
+    try:
+        temporary.write_text(digest+'\n')
+        os.replace(temporary,identity)
+    finally:
+        temporary.unlink(missing_ok=True)
     return digest,beta,metadata
 
 
@@ -61,6 +61,9 @@ def write_packet(path,identity,session,sequence,source_time,received_at,valid,qp
 class LiveFitter:
     """One fitting worker; producer replaces queued observations instead of accumulating lag."""
     def __init__(self,checkpoint,fit,cache,placement,packet,device='cuda:0'):
+        from .embedded import embedded_fitter
+        from .placement import resolve_placement
+
         self.identity,self.beta,self.metadata=cache_identity(fit,cache)
         self.model,self.fitter=embedded_fitter(checkpoint,device)
         if self.model.provenance['template_sha256']!=self.metadata['model']['template_sha256']:
@@ -85,6 +88,10 @@ class LiveFitter:
             self.condition.notify()
 
     def fit(self,fields):
+        import torch
+        from scipy.spatial.transform import Rotation
+        from .observations import sanitize
+
         v,vw=sanitize(fields['smpl_vertices_camera_m'],fields['smpl_vertices_uncertainty'])
         j,jw=sanitize(fields['smpl_joints_camera_m'],fields['smpl_joints_uncertainty'])
         if np.count_nonzero(vw)<100 or np.count_nonzero(jw)<4:raise ValueError('Insufficient live observations')
@@ -250,6 +257,9 @@ def install_resumed_orientation(manifest_path):
 
 
 def main():
+    import torch
+    from .panoramics import use_checkout
+
     p=argparse.ArgumentParser(add_help=False,allow_abbrev=False)
     for name in ('shape-fit','cache','placement','packet'):p.add_argument('--live-'+name,type=Path,required=True)
     p.add_argument('--panoramics-root',type=Path,required=True);p.add_argument('--smpl-checkpoint',type=Path,required=True)
