@@ -1,5 +1,7 @@
 For the normal installed workspace and live launch command, see [NORMAL_WORKSPACE.md](NORMAL_WORKSPACE.md).
 
+For a clean installation and the current launcher, see [Install and run SMPL/NLF](NORMAL_WORKSPACE.md).
+
 # Dense NLF → SMPL fitting → recorded replay
 
 This package lives in the isolated `panoramics-capsule-superbuild` worktree.
@@ -10,14 +12,14 @@ controller configurations and installs are left untouched.
 Set the paths for your installation:
 
 ```sh
-export PANORAMICS=/home/gilberto/repos/PANORAMICS_PRIVATE
-export INTEGRATION=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild
-export BRIDGE=/home/gilberto/workspace/src/mc_mujoco
+export PANORAMICS=${PANORAMICS_ROOT}
+export INTEGRATION=${SUPERBUILD}
+export BRIDGE=${SOURCE_ROOT}/mc_mujoco
 export PYTHONPATH="$INTEGRATION"
 export NLF_SMPL_CHECKPOINT="$PANORAMICS/models/pano2kinematics/nlf/nlf_l_multi_0.3.2.torchscript"
-export SMPL_TOPOLOGY=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/smplh/SMPLH_FEMALE.pkl
-export RESULT=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/validation
-export PYTHON=/home/gilberto/.venvs/panoramics-smpl-live/bin/python
+export SMPL_TOPOLOGY=${SUPERBUILD}/datasets/smplh/SMPLH_FEMALE.pkl
+export RESULT=${SUPERBUILD}/datasets/panoramics-smpl/validation
+export PYTHON=python
 ```
 
 A fresh fitting environment can be installed with Python 3.12:
@@ -52,11 +54,11 @@ cd "$PANORAMICS"
 
 "$PYTHON" -m smpl_nlf.fit --recording "$RESULT/new-recording" \
   --checkpoint "$NLF_SMPL_CHECKPOINT" --topology "$SMPL_TOPOLOGY" \
-  --placement /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/placement.json --device cuda:0 --output "$RESULT/new-fit"
+  --placement ${SUPERBUILD}/datasets/panoramics-smpl/placement.json --device cuda:0 --output "$RESULT/new-fit"
 
 "$PYTHON" -m smpl_nlf.playback --fit "$RESULT/new-fit" --output "$RESULT/new-cache"
 "$PYTHON" -m smpl_nlf.scene \
-  --robot /home/gilberto/workspace/install/share/mc_mujoco/kinova_gen3/gen3.xml \
+  --robot ${PREFIX}/share/mc_mujoco/kinova_gen3/gen3.xml \
   --cache "$RESULT/new-cache" --output "$RESULT/new-scene.xml"
 
 MUJOCO_GL=egl "$PYTHON" -m smpl_nlf.validate --recording "$RESULT/new-recording" \
@@ -64,9 +66,30 @@ MUJOCO_GL=egl "$PYTHON" -m smpl_nlf.validate --recording "$RESULT/new-recording"
   --output "$RESULT/new-validation" --render
 ```
 
-Placement JSON contains `R_simulation_from_C0` (a proper rotation) and
-`initial_torso_position_m` (the first available fitted pelvis's scene position).
-It is a configured, **uncalibrated** rigid placement. The offline fit contains
+The default live placement is `smpl_nlf/kinova_camera_placement.example.json`:
+
+```json
+{"camera_in_kinova_base": {"position_m": [0.8, 0.0, 0.15], "rpy_deg": [0, 0, 0]}}
+```
+
+The camera center is expressed in metres from the Kinova base. Kinova +X is
+the direction of the home arm. At zero roll/pitch/yaw, the physical ERP center
+ray points +X, image right points -Y, and image down points -Z. Roll, pitch,
+and yaw are degrees around the Kinova X, Y, and Z axes, composed as
+`Rz(yaw) Ry(pitch) Rx(roll)` before that level-camera orientation. The 360
+camera sees all directions, but its ERP pixel axes still need this orientation.
+The default pose is an **estimate** of a camera on the table in front of the
+robot. Edit the JSON with measured values to locate it accurately. `smpl_nlf.run`
+accepts `--placement FILE` to select another pose. Its MuJoCo view shows a
+yellow camera center and red/green/blue C0 axes; the marker has no collisions.
+
+Older placement JSON contains `R_simulation_from_C0` (a proper rotation) and
+`initial_torso_position_m` (the first fitted pelvis's scene position). Without
+`t_simulation_from_C0_m`, it anchors that first pelvis instead of the camera.
+A calibrated older placement supplies `t_simulation_from_C0_m`, the camera
+center in scene metres. Both fixed-pose forms place the human from the camera
+position starting with the first valid frame.
+The offline fit contains
 no MuJoCo identifiers or simulation clocks: timestamps are source seconds,
 pose vectors are radians, positions are metres, and one shape vector applies
 to the track. Live-source timestamps measure frame reception, not exposure.
@@ -88,16 +111,16 @@ suffice. No licensed model is redistributed by this package.
 ## Native validation and replay
 
 ```sh
-cmake -S "$INTEGRATION/smpl_nlf" -B /home/gilberto/workspace/build/smpl-native \
-  -DCMAKE_PREFIX_PATH=/home/gilberto/workspace/install \
+cmake -S "$INTEGRATION/smpl_nlf" -B ${BUILD_ROOT}/smpl-native \
+  -DCMAKE_PREFIX_PATH=${PREFIX} \
   -DMC_MUJOCO_SOURCE_DIR="$BRIDGE/src" \
-  -DMUJOCO_INCLUDE_DIR=/home/gilberto/.venvs/smplh-playback/lib/python3.12/site-packages/mujoco/include \
-  -DMUJOCO_LIBRARY=/home/gilberto/.venvs/smplh-playback/lib/python3.12/site-packages/mujoco/libmujoco.so.3.5.0
-cmake --build /home/gilberto/workspace/build/smpl-native -j2
+  -DMUJOCO_INCLUDE_DIR=${VENV}/lib/python3.12/site-packages/mujoco/include \
+  -DMUJOCO_LIBRARY=${VENV}/lib/python3.12/site-packages/mujoco/libmujoco.so.3.5.0
+cmake --build ${BUILD_ROOT}/smpl-native -j2
 
 SMPLH_CACHE="$RESULT/new-cache" SMPLH_ROBOT_GROUP=3 SMPLH_DISTANCE_EVERY=1 \
 SMPLH_DISTANCE_MODE=fcl SMPL_VALIDATION_DISTANCES="$RESULT/new-validation/capsule-pairs.csv" \
-  /home/gilberto/workspace/build/smpl-native/smpl_native_smoke "$RESULT/new-scene.xml" \
+  ${BUILD_ROOT}/smpl-native/smpl_native_smoke "$RESULT/new-scene.xml" \
   "$RESULT/new-validation/all-frames-schedule.txt"
 ```
 
@@ -121,15 +144,15 @@ the first source observation. SMPL does not loop implicitly.
 For the full simulator, configure/build the bridge with dedicated paths:
 
 ```sh
-cmake -S "$BRIDGE" -B /home/gilberto/workspace/build/mc_mujoco \
+cmake -S "$BRIDGE" -B ${BUILD_ROOT}/mc_mujoco \
   -DCMAKE_INSTALL_PREFIX=/tmp/panoramics-smpl-install \
   -DMC_MUJOCO_USER_DESTINATION="$RESULT/mc_mujoco" \
-  -DCMAKE_PREFIX_PATH=/home/gilberto/workspace/install \
-  -DMUJOCO_ROOT_DIR=/home/gilberto/workspace/build/superbuild/extensions/mujoco/mujoco-3.5.0 \
-  -DCLI11_DIR=/home/gilberto/workspace/build/mc_mujoco/_deps/cli11_proj-build
-cmake --build /home/gilberto/workspace/build/mc_mujoco -j2
+  -DCMAKE_PREFIX_PATH=${PREFIX} \
+  -DMUJOCO_ROOT_DIR=${BUILD_ROOT}/superbuild/extensions/mujoco/mujoco-3.5.0 \
+  -DCLI11_DIR=${BUILD_ROOT}/mc_mujoco/_deps/cli11_proj-build
+cmake --build ${BUILD_ROOT}/mc_mujoco -j2
 SMPL_STATIONARY_ROBOT=1 SMPLH_CACHE="$RESULT/camera-cache" SMPLH_CONTACT_MODE=off SMPLH_ROBOT_GROUP=3 \
-  /home/gilberto/workspace/build/mc_mujoco/src/mc_mujoco --sync --without-mc-rtc-gui \
+  ${BUILD_ROOT}/mc_mujoco/src/mc_mujoco --sync --without-mc-rtc-gui \
   -f "$RESULT/mc_rtc.yaml"
 ```
 
@@ -169,22 +192,56 @@ observation. This avoids a growing inference/fitting backlog. A different
 subject needs a new shape fit and matching cache.
 
 The source callback hands off tangent observations with the same C0 rotation
-used by recording; the worker applies that rotation once. It anchors scene
-translation on the first valid live pelvis, with the configured placement
-rotation. Fitted positions remain in metres and placement is uncalibrated.
+used by recording; the worker applies that rotation once. The default
+camera-in-Kinova pose gives the scene translation directly. Legacy placement
+without a camera translation anchors the first valid pelvis. Fitted positions
+remain in metres.
+
+To localize a fixed camera, record at least four distinct scene landmarks with
+known 3D coordinates in the MuJoCo scene frame (the Kinova base is the origin)
+and click their pixel centers in a **physical, unrectified ERP** frame. Use
+points spread across the image and at different depths. The 2560×1280 stream
+requires those dimensions in the landmark file; a saved 3840×1920 frame uses
+3840 and 1920. Example input:
+
+```json
+{
+  "image_width": 2560,
+  "image_height": 1280,
+  "landmarks": [
+    {"pixel_xy": [1200, 630], "scene_xyz_m": [0, 0, 0.15643]},
+    {"pixel_xy": [1300, 690], "scene_xyz_m": [0.2, 0, 0.4]}
+  ]
+}
+```
+
+These example numbers are placeholders; supply at least four measured pairs.
+Keep the robot still while capturing a frame. Then run:
+
+```sh
+"$PYTHON" -m smpl_nlf.localize_camera --landmarks landmarks.json \
+  --placement smpl_nlf/kinova_camera_placement.example.json \
+  --output datasets/panoramics-smpl/placement-calibrated.json
+```
+
+Inspect `rms_angular_error_deg`, `max_angular_error_deg`, and the camera center
+before running `python -m smpl_nlf.run --placement
+datasets/panoramics-smpl/placement-calibrated.json`. A poor
+fit indicates wrong correspondences, scene coordinates, image dimensions, or
+stitching errors. This calibration is specific to the camera's physical mount.
 
 Create a dedicated cache using `smpl_nlf.playback` and start the producer:
 
 ```sh
 "$PYTHON" -m smpl_nlf.playback --fit "$RESULT/camera-fit" \
-  --output /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/cache
+  --output ${SUPERBUILD}/datasets/panoramics-smpl/live/cache
 "$PYTHON" -m smpl_nlf.live \
-  --live-shape-fit "$RESULT/camera-fit" --live-cache /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/cache \
-  --live-placement /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/placement.json --live-packet /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/latest.bin \
+  --live-shape-fit "$RESULT/camera-fit" --live-cache ${SUPERBUILD}/datasets/panoramics-smpl/live/cache \
+  --live-placement ${SUPERBUILD}/datasets/panoramics-smpl/placement.json --live-packet ${SUPERBUILD}/datasets/panoramics-smpl/live/latest.bin \
   --panoramics-root "$PANORAMICS" --smpl-checkpoint "$NLF_SMPL_CHECKPOINT" \
   --smpl-output --config "$PANORAMICS/configs/runtime/panoramics_nlf_s.yaml" \
   --init-mode so3 --no-rtosim --live --shm-socket /tmp/panoramics_smpl_live_bgr.sock \
-  --device cuda:0 --output-root /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/observations
+  --device cuda:0 --output-root ${SUPERBUILD}/datasets/panoramics-smpl/live/observations
 ```
 
 Start the task-owned Insta360 stream on that socket as described above. Briefly
@@ -193,11 +250,11 @@ hold a T-pose for initialization, then move naturally. The producer creates
 file exists, launch the visible simulator:
 
 ```sh
-SMPL_STATIONARY_ROBOT=1 SMPLH_CACHE=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/cache \
-SMPL_LIVE_PATH=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/latest.bin SMPL_LIVE_TIMEOUT_S=0.5 \
-SMPL_LIVE_STATUS_PATH=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/simulator-status.json \
+SMPL_STATIONARY_ROBOT=1 SMPLH_CACHE=${SUPERBUILD}/datasets/panoramics-smpl/live/cache \
+SMPL_LIVE_PATH=${SUPERBUILD}/datasets/panoramics-smpl/live/latest.bin SMPL_LIVE_TIMEOUT_S=0.5 \
+SMPL_LIVE_STATUS_PATH=${SUPERBUILD}/datasets/panoramics-smpl/live/simulator-status.json \
 SMPLH_CONTACT_MODE=off SMPLH_ROBOT_GROUP=3 SMPLH_DISTANCE_MODE=sch_approx \
-  /home/gilberto/workspace/build/mc_mujoco/src/mc_mujoco --sync --without-mc-rtc-gui \
+  ${BUILD_ROOT}/mc_mujoco/src/mc_mujoco --sync --without-mc-rtc-gui \
   -f "$RESULT/mc_rtc.yaml"
 ```
 
@@ -221,7 +278,7 @@ body positions and rotations. First/gap/invalid frames leave velocity unavailabl
 Run the cross-language transport and fixed-shape geometry checks with:
 
 ```sh
-cmake --build /home/gilberto/workspace/build/smpl-native -j2
+cmake --build ${BUILD_ROOT}/smpl-native -j2
 "$PYTHON" -m unittest smpl_nlf.test_live -v
 ```
 
@@ -238,7 +295,7 @@ and image dimensions, reuses that rotation, and detects the current target
 with cubemap YOLO without requiring another T-pose. Use a new output directory.
 Omit this option after moving/reconnecting the camera, or for a fresh camera
 orientation initialization. The active run used:
-`--live-resume-initialization /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/observations/run_manifest.json`
+`--live-resume-initialization ${SUPERBUILD}/datasets/panoramics-smpl/live/observations/run_manifest.json`
 and writes `observations-resumed/` with output in `producer-resumed.log`.
 
 See `LIVE_STATUS.md` for actual camera-to-GUI verification and measured
@@ -266,6 +323,10 @@ the mc_mujoco environment. The active session also uses
 `SMPL_LIVE_TIMEOUT_S=5`. After the first accepted human pose, invalid/missing
 observations freeze that model and supply zero modeled human velocity to the
 controller while distance queries continue against current robot state. The
-source remains marked stale; ordinary query-age, geometry and solver guards
-still apply. Omitting the flag retains the default stale-input pause.
+last completed distance query also remains usable during the brief asynchronous
+handoff to a newer mesh; its modeled human velocity is zero until the new
+query completes. The controller's sample-age and robot-witness checks still
+apply to that query. The source remains marked stale; ordinary geometry and
+solver guards still apply. Omitting the flag retains the default stale-input
+pause.
 See `CONTROL_HOLD.md` for the verified six-second-gap/QP test and assumptions.

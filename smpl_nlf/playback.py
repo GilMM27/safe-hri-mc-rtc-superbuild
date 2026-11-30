@@ -60,7 +60,7 @@ def prepare(source,output):
         stream.write(np.asarray(qpos,dtype='<f4').tobytes());stream.write(np.asarray(v,dtype='<f4').tobytes())
         stream.write(np.asarray(faces,dtype='<u4').tobytes())
     root=ET.Element('mujoco',model='smpl');ET.SubElement(root,'compiler',angle='radian')
-    asset=ET.SubElement(root,'asset');ET.SubElement(asset,'mesh',name='smplh_surface',file=str((output/'surface.obj').resolve()))
+    asset=ET.SubElement(root,'asset');ET.SubElement(asset,'mesh',name='smplh_surface',file="surface.obj")
     with (output/'surface.obj').open('w') as stream:
         for point in v[first]:stream.write('v '+' '.join(map(str,point))+'\n')
         for point in v[first]:stream.write('vn 0 0 1\n')

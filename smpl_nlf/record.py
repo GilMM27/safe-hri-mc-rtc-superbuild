@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 import numpy as np
+from .panoramics import use_checkout
 from .embedded import embedded_fitter, sha256
 from .observations import DENSE_KEYS, dense_runtime
 
@@ -18,7 +19,7 @@ def main():
     p.add_argument('--smpl-checkpoint',type=Path,required=True)
     args, rest = p.parse_known_args()
     root = args.panoramics_root.resolve()
-    sys.path[:0] = [str(root),str(root/'scripts'),str(root/'deps/pano2kinematics')]
+    use_checkout(root)
     plugins=root/'local_install/gstreamer'
     if (plugins/'libgstshm.so').is_file():
         os.environ['GST_PLUGIN_PATH']=str(plugins)+os.pathsep+os.environ.get('GST_PLUGIN_PATH','')

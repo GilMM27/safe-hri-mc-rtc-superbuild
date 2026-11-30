@@ -1,14 +1,14 @@
 # Dense NLF → SMPL → separation validation, 2026-11-26
 
-Implemented in `/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/smpl_nlf` and the existing
-isolated `/home/gilberto/workspace/src/mc_mujoco` worktree. The original PANORAMICS
+Implemented in `${SUPERBUILD}/smpl_nlf` and the existing
+isolated `${SOURCE_ROOT}/mc_mujoco` worktree. The original PANORAMICS
 checkout's pre-existing changes were preserved. No shared install or user
 configuration was edited, and the task-owned camera stream was stopped.
 
 ## Real camera sequence
 
 The newly connected Insta360 ONE X2 supplied a new dense NLF-S recording:
-`/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/validation/camera-recording-02`. It contains 96 source
+`${SUPERBUILD}/datasets/panoramics-smpl/validation/camera-recording-02`. It contains 96 source
 observations over 11.500 seconds, with 95 available predictions
 and one missing final prediction. Each available observation stores 6,890
 canonical SMPL vertices, 24 canonical joint-centre queries, the existing 20
@@ -112,7 +112,7 @@ calibration and hardware execution remain outside this implementation.
 
 Reproduction commands and dependency pins are in `README.md` and
 `requirements.txt`. Main generated artifacts under
-`/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/validation`:
+`${SUPERBUILD}/datasets/panoramics-smpl/validation`:
 
 - `camera-recording-02/`: newly captured dense observations and manifest.
 - `camera-fit/fit.npz`: simulator-independent poses, fixed shape, translation,

@@ -7,3 +7,5 @@ install/
 __pycache__/
 *.pyc
 venv/
+/smpl_nlf/kinova_camera_placement.json
+/*.egg-info/

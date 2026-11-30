@@ -1,9 +1,11 @@
 import unittest
+from .test_pipeline import CHECKPOINT
 import torch
 from .embedded import embedded_fitter
+@unittest.skipUnless(CHECKPOINT, 'Set NLF_SMPL_CHECKPOINT')
 class EmbeddedFit(unittest.TestCase):
  def test_synthetic_reconstruction(self):
-  model,fitter=embedded_fitter('/home/gilberto/repos/PANORAMICS_PRIVATE/models/pano2kinematics/nlf/nlf_l_multi_0.3.2.torchscript')
+  model,fitter=embedded_fitter(CHECKPOINT)
   with torch.inference_mode():
    pose=torch.zeros(1,72);pose[0,48]=.3
    target=model(pose_rotvecs=pose,shape_betas=torch.zeros(1,10),trans=torch.tensor([[.2,.1,2.]]))

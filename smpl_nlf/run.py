@@ -1,18 +1,52 @@
 """Run the persistent live camera, dense fitter, and Kinova SSM/PFL simulator."""
 import argparse
-import importlib.util
+import json
 import os
 from pathlib import Path
+import hashlib
+import shutil
 import signal
+import tempfile
+import xml.etree.ElementTree as ET
+import statistics
 import subprocess
 import sys
 import time
+from uuid import uuid4
 
-ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE = ROOT.parent
-DATA = ROOT / 'datasets/panoramics-smpl'
-PYTHON = Path.home() / '.venvs/panoramics-smpl-live/bin/python'
-PANORAMICS = Path.home() / 'repos/PANORAMICS_PRIVATE'
+RESOURCES = Path(__file__).resolve().parent
+CAMERA_CONFIG = RESOURCES / 'camera/panoramics_nlf_s_2560.yaml'
+
+
+LOCAL_PATH_OPTIONS = ('panoramics_root', 'fit', 'cache', 'placement',
+                      'smpl_checkpoint', 'camera_config', 'run_root', 'producer_python')
+
+
+def apply_local_config(parser, args):
+    config_home = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+    path = (args.config or config_home / 'smpl-nlf/live.yaml').expanduser().resolve()
+    if args.config or path.exists():
+        import yaml
+
+        try:
+            settings = yaml.safe_load(path.read_text())
+        except (OSError, yaml.YAMLError) as error:
+            parser.error(f'Cannot read live config {path}: {error}')
+        if not isinstance(settings, dict):
+            parser.error(f'Expected a mapping in live config {path}')
+        for key, value in settings.items():
+            if key not in LOCAL_PATH_OPTIONS or not isinstance(value, str) or not value.strip():
+                parser.error(f'Expected a supported nonempty path for {key!r} in {path}')
+            if getattr(args, key) is None:
+                setattr(args, key, (path.parent / Path(value).expanduser()).absolute())
+    args.placement = args.placement or RESOURCES / 'kinova_camera_placement.example.json'
+    args.camera_config = args.camera_config or CAMERA_CONFIG
+    if args.cache is None:
+        parser.error(f'Set cache in {path} or pass --cache')
+    if args.run_dir is None:
+        state_home = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state')
+        run_root = args.run_root or state_home / 'smpl-nlf/runs'
+        args.run_dir = run_root / f'{time.strftime("%Y%m%d-%H%M%S")}-{uuid4().hex[:12]}'
 
 
 def main():
@@ -20,65 +54,233 @@ def main():
     parser.add_argument('--simulator-only', action='store_true', help='Use an already running producer')
     parser.add_argument('--dry-run', action='store_true', help='Print commands without starting processes')
     parser.add_argument('--headless', action='store_true')
+    parser.add_argument('--simulator-headless', action='store_true',
+                        help='Keep the Panoramics viewer but disable simulator visualization')
+    parser.add_argument('--max-frames', type=int, help='Stop after this many processed frames')
+    parser.add_argument('--resume-initialization', type=Path,
+                        help='Reuse an accepted SO(3) manifest from this camera setup')
+    parser.add_argument('--placement', type=Path,
+                        help='Camera pose relative to Kinova (default: tabletop example)')
+    parser.add_argument('--prefix', type=Path)
+    parser.add_argument('--config', type=Path, help='Local launch configuration YAML')
+    parser.add_argument('--run-dir', type=Path, help='Use this new directory for the run')
+    parser.add_argument('--run-root', type=Path, help='Parent directory for automatic runs')
+    parser.add_argument('--cache', type=Path)
+    parser.add_argument('--fit', type=Path)
+    parser.add_argument('--packet', type=Path, help='External producer packet for simulator-only mode')
+    parser.add_argument('--panoramics-root', type=Path)
+    parser.add_argument('--smpl-checkpoint', type=Path)
+    parser.add_argument('--camera-config', type=Path)
+    parser.add_argument('--producer-python', type=Path, help='Python interpreter with PANORAMICS dependencies')
     args = parser.parse_args()
-    live = DATA / 'live'
-    socket = '/tmp/panoramics_smpl_live_bgr.sock'
-    env = dict(os.environ, PYTHONPATH=str(ROOT), SMPLH_CACHE=str(live / 'cache'),
-               SMPL_LIVE_PATH=str(live / 'latest.bin'), SMPL_LIVE_STATUS_PATH=str(live / 'simulator-status.json'),
+    apply_local_config(parser, args)
+    binary = args.prefix.resolve() / 'bin' if args.prefix else None
+    simulator_path = binary / 'mc_mujoco' if binary else shutil.which('mc_mujoco')
+    camera_path = binary / 'insta360_streamer' if binary else shutil.which('insta360_streamer')
+    if not simulator_path or not Path(simulator_path).is_file():
+        parser.error('mc_mujoco is required in --prefix/bin or PATH')
+    for path, label in [(args.cache / 'human.xml', 'cache MJCF'),
+                        (args.cache / 'smplh_cache.bin', 'cache binary')]:
+        if not path.is_file():
+            parser.error(f'Missing {label}: {path}')
+    if args.simulator_only:
+        if not args.packet or not args.packet.is_file():
+            parser.error('--simulator-only requires an existing --packet')
+        if not (args.cache / 'live_identity.txt').is_file():
+            parser.error('--simulator-only requires the producer cache with live_identity.txt')
+    else:
+        if args.packet:
+            parser.error('--packet is for --simulator-only')
+        if not camera_path or not Path(camera_path).is_file():
+            parser.error('insta360_streamer is required in --prefix/bin or PATH')
+        if not args.fit or not args.panoramics_root:
+            parser.error('Set fit and panoramics_root in the live config or pass --fit and --panoramics-root')
+        root = args.panoramics_root.resolve()
+        checkpoint = args.smpl_checkpoint or root / 'models/pano2kinematics/nlf/nlf_l_multi_0.3.2.torchscript'
+        import yaml
+
+        camera_config = args.camera_config.resolve()
+        if not camera_config.is_file():
+            parser.error(f'Missing camera profile: {camera_config}')
+        profile = yaml.safe_load(camera_config.read_text())
+        assets = [profile['pipeline_config'], profile['nlf']['weights'],
+                  profile['detection']['yolo_weights'], profile['so3']['orientation_gate_nlf_weights']]
+        for path in (args.fit / 'fit.npz', args.fit / 'metadata.json', checkpoint, args.placement,
+                     root / 'scripts/panoramics_launcher.py', root / 'scripts/run_panoramics.py',
+                     *(root / asset for asset in assets)):
+            if not path.is_file():
+                parser.error(f'Missing live input: {path}')
+    if args.max_frames is not None and args.max_frames < 1:
+        parser.error('--max-frames must be positive')
+    live = args.run_dir.resolve()
+    if live.exists():
+        parser.error(f'--run-dir must name a new directory: {live}')
+    cache = args.cache.resolve() if args.simulator_only else live / 'cache'
+    packet = args.packet.resolve() if args.simulator_only else live / 'latest.bin'
+    ipc_id = hashlib.sha256(os.fsencode(live)).hexdigest()[:12]
+    ipc = Path(tempfile.gettempdir()) / f'snlf-{os.getuid()}-{ipc_id}'
+    if len(os.fsencode(ipc / 'camera.sock.15')) >= 108:
+        parser.error('Temporary directory path is too long for live Unix sockets')
+    socket = str(ipc / 'camera.sock')
+    gui_socket = ipc / 'mc_rtc'
+    env = dict(os.environ, SMPLH_CACHE=str(cache), SMPL_LIVE_PATH=str(packet),
+               SMPL_LIVE_STATUS_PATH=str(live / 'simulator-status.json'),
                SMPL_LIVE_TIMEOUT_S='5', SMPL_LIVE_HOLD_FOR_CONTROL='1', SMPLH_CONTACT_MODE='off',
                SMPLH_ROBOT_GROUP='3', SMPLH_DISTANCE_MODE='sch_approx',
-               QT_QPA_FONTDIR='/usr/share/fonts/truetype/dejavu',
-               MC_MUJOCO_GUI_PUB_URI='ipc:///tmp/panoramics_smpl_ssmpfl_gui_pub.ipc',
-               MC_MUJOCO_GUI_REP_URI='ipc:///tmp/panoramics_smpl_ssmpfl_gui_rep.ipc')
+               MC_MUJOCO_GUI_PUB_URI=f'ipc://{gui_socket}_pub.ipc',
+               MC_MUJOCO_GUI_REP_URI=f'ipc://{gui_socket}_rep.ipc')
+    # Larger SCH hulls reduce the number of mesh queries per control snapshot.
+    env.setdefault('SMPLH_SCH_PATCH_FACES', '256')
     env.pop('SMPL_STATIONARY_ROBOT', None)
     commands = []
     if not args.simulator_only:
-        spec = importlib.util.spec_from_file_location('panoramics_launcher', PANORAMICS / 'scripts/panoramics_launcher.py')
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        camera_env = dict(module.insta_gst_env())
-        commands.append(('camera', [str(PANORAMICS / 'build/insta360/insta360_streamer'), '--socket', socket], PANORAMICS / 'camera/insta360', camera_env))
-        producer = [str(PYTHON), '-m', 'smpl_nlf.live', '--live-shape-fit', str(DATA / 'validation/camera-fit'),
-                    '--live-cache', str(live / 'cache'), '--live-placement', str(DATA / 'placement.json'),
-                    '--live-packet', str(live / 'latest.bin'), '--panoramics-root', str(PANORAMICS),
-                    '--smpl-checkpoint', str(PANORAMICS / 'models/pano2kinematics/nlf/nlf_l_multi_0.3.2.torchscript'),
-                    '--smpl-output', '--config', str(PANORAMICS / 'configs/runtime/panoramics_nlf_s.yaml'),
-                    '--init-mode', 'so3', '--no-rtosim', '--live', '--shm-socket', socket, '--device', 'cuda:0',
+        from .panoramics import load_launcher
+        python = str(args.producer_python.expanduser().absolute()) if args.producer_python else sys.executable
+        if not Path(python).is_file() or not os.access(python, os.X_OK):
+            parser.error(f'Producer Python is not executable: {python}')
+        if not args.dry_run and python != sys.executable:
+            os.execv(python, [python, '-B', '-m', 'smpl_nlf.run', *sys.argv[1:]])
+        module = load_launcher(root) if not args.dry_run else None
+        camera_env = module.insta_gst_env() if module else env
+        producer_env = dict(env)
+        if 'GST_PLUGIN_PATH' in camera_env:
+            producer_env['GST_PLUGIN_PATH'] = camera_env['GST_PLUGIN_PATH']
+        check_script = root / 'scripts/check_python.py'
+        if module and check_script.is_file():
+            check = subprocess.run([python, str(check_script), '--live', '--cuda'],
+                                   cwd=root, env=producer_env, capture_output=True, text=True)
+            if check.returncode:
+                parser.error(f'PANORAMICS preflight failed with {python}\n{check.stdout}{check.stderr}')
+        commands.append(('camera', [str(camera_path), '--socket', socket], root, camera_env))
+        producer = [python, '-m', 'smpl_nlf.live', '--live-shape-fit', str(args.fit.resolve()),
+                    '--live-cache', str(cache), '--live-placement', str(args.placement.resolve()),
+                    '--live-packet', str(packet), '--panoramics-root', str(root),
+                    '--smpl-checkpoint', str(checkpoint.resolve()),
+                    '--smpl-output', '--config', str(args.camera_config.resolve()),
+                    '--init-mode', 'so3', '--no-rtosim', '--live', '--shm-socket', socket,
+                    '--frame-width', '2560', '--frame-height', '1280', '--device', 'cuda:0',
+                    '--live-fit-device', 'cpu',
                     '--output-root', str(live / ('recording-' + time.strftime('%Y%m%d-%H%M%S')))]
         if not args.headless:
             producer.append('--display')
-        commands.append(('producer', producer, ROOT, env))
-    simulator = [str(WORKSPACE / 'install/bin/mc_mujoco'), '--sync', '-f', str(live / 'mc_rtc-ssmpfl.yaml')]
-    if args.headless:
+        if args.max_frames is not None:
+            producer.extend(['--max-frames', str(args.max_frames)])
+        if args.resume_initialization is not None:
+            producer.extend(['--live-resume-initialization', str(args.resume_initialization.resolve())])
+        commands.append(('producer', producer, live, producer_env))
+    simulator = [str(simulator_path), '--sync', '-f', str(live / 'mc_rtc.yaml'),
+                 '--mujoco-config', str(live / 'mc_mujoco.yaml')]
+    if args.headless or args.simulator_headless:
         simulator.extend(['--without-visualization', '--without-mc-rtc-gui'])
-    commands.append(('simulator', simulator, ROOT, env))
+    commands.append(('simulator', simulator, live, env))
     if args.dry_run:
         import shlex
         for name, command, cwd, child_env in commands:
             print(name + ': ' + shlex.join(command))
         return 0
+    live.mkdir(parents=True, exist_ok=False)
+    ipc.mkdir(mode=0o700)
     processes = []
     logs = []
     def stop(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
     try:
+        import yaml
+
+        profile = yaml.safe_load((RESOURCES / 'kinova_live.yaml').read_text())
+        profile.update(LogDirectory=str(live))
+        profile['ControllerModulePaths'] = [str(live / 'controller')]
+        profile['GUIServer']['IPC'] = {'Socket': str(gui_socket)}
+        (live / 'mc_rtc.yaml').write_text(yaml.safe_dump(profile))
+        shutil.copyfile(RESOURCES / 'mujoco_live.yaml', live / 'mc_mujoco.yaml')
+        config_dir = live / 'controller/etc'
+        config_dir.mkdir(parents=True)
+        shutil.copyfile(RESOURCES / 'kinova_controller.yaml',
+                        config_dir / 'KinovaPositionSSMPFLController.yaml')
+        if not args.simulator_only:
+            from .scene import set_camera_marker
+            shutil.copytree(args.cache, cache)
+            mesh = ET.parse(cache / 'human.xml')
+            for element in mesh.findall('./asset/mesh'):
+                if Path(element.get('file', '')).name == 'surface.obj':
+                    element.set('file', 'surface.obj')
+            mesh.write(cache / 'human.xml')
+            set_camera_marker(cache / 'human.xml', json.loads(args.placement.read_text()))
         for name, command, cwd, child_env in commands:
+            if name == 'camera':
+                if module.unix_socket_listening(Path(socket)):
+                    raise RuntimeError(f'Camera socket is already in use: {socket}')
+                for attempt in range(3):
+                    module.remove_stale_sockets(socket)
+                    log = (live / 'camera.log').open('w' if attempt == 0 else 'a')
+                    logs.append(log)
+                    if attempt:
+                        log.write(f'Retrying camera startup ({attempt + 1}/3)\n')
+                        log.flush()
+                    process = subprocess.Popen(command, cwd=cwd, env=child_env, stdout=log,
+                                               stderr=subprocess.STDOUT, start_new_session=True)
+                    processes.append(process)
+                    deadline = time.monotonic() + 15
+                    ready = False
+                    while process.poll() is None and time.monotonic() < deadline:
+                        if module.unix_socket_listening(Path(socket)):
+                            time.sleep(.25)
+                            if process.poll() is None:
+                                ready = True
+                                print(f'camera: PID {process.pid}; log: {live / "camera.log"}', flush=True)
+                                break
+                        time.sleep(.1)
+                    if ready:
+                        break
+                    if process.poll() is None:
+                        os.killpg(process.pid, signal.SIGTERM)
+                        try:
+                            process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            os.killpg(process.pid, signal.SIGKILL)
+                            process.wait()
+                    log.write(f'Camera exited before the stream was ready (status {process.returncode})\n')
+                    log.flush()
+                    processes.remove(process)
+                else:
+                    raise RuntimeError(f'Camera failed to start after 3 attempts; check {live / "camera.log"}')
+                continue
             log = (live / (name + '.log')).open('w')
             logs.append(log)
             process = subprocess.Popen(command, cwd=cwd, env=child_env, stdout=log,
                                        stderr=subprocess.STDOUT, start_new_session=True)
             processes.append(process)
             print(f'{name}: PID {process.pid}; log: {live / (name + ".log")}', flush=True)
-            if name == 'camera':
-                deadline = time.monotonic() + 15
-                while not Path(socket).exists():
-                    if process.poll() is not None or time.monotonic() > deadline:
-                        raise RuntimeError('Camera did not start; check camera.log and USB connection')
-                    time.sleep(.1)
-        print('Hold a T-pose for initialization, then move naturally. Ctrl-C stops all three processes.', flush=True)
+        if not args.simulator_only:
+            print('Hold a T-pose for initialization, then move naturally.', flush=True)
         while all(process.poll() is None for process in processes):
             time.sleep(.25)
+        for (name, _, _, _), process in zip(commands, processes):
+            if process.poll() is not None:
+                print(f'{name} exited with status {process.returncode}; see {live / (name + ".log")}',
+                      file=sys.stderr, flush=True)
+        if not args.simulator_only and processes[1].poll() is not None:
+            frames = Path(producer[producer.index('--output-root') + 1]) / 'frames.jsonl'
+            if frames.is_file():
+                with frames.open() as stream:
+                    rows = [json.loads(line) for line in stream]
+                if len(rows) > 1:
+                    elapsed = rows[-1]['timestamp_s'] - rows[0]['timestamp_s']
+                    if elapsed > 0:
+                        tracking_intervals = [rows[i]['timestamp_s'] - rows[i-1]['timestamp_s']
+                                              for i in range(1, len(rows))
+                                              if rows[i]['controller_state'] == 'tracking'
+                                              and rows[i-1]['controller_state'] == 'tracking'
+                                              and rows[i]['timestamp_s'] > rows[i-1]['timestamp_s']]
+                        tracking_rate = (f'; median tracking interval: '
+                                         f'{1 / statistics.median(tracking_intervals):.2f} FPS'
+                                         if tracking_intervals else '')
+                        print(f'processed: {len(rows)} frames in {elapsed:.2f}s '
+                              f'({(len(rows) - 1) / elapsed:.2f} FPS); '
+                              f'valid predictions: {sum(bool(row.get("prediction_path")) for row in rows)}'
+                              f'{tracking_rate}',
+                              flush=True)
         return next((process.returncode for process in processes if process.returncode), 0)
     except KeyboardInterrupt:
         return 0
@@ -94,7 +296,12 @@ def main():
                 process.wait()
         for log in logs:
             log.close()
+        shutil.rmtree(ipc)
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (RuntimeError, OSError, ValueError, KeyError) as error:
+        print(f'smpl_nlf.run: {error}', file=sys.stderr)
+        sys.exit(1)

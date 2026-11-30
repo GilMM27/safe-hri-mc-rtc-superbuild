@@ -9,7 +9,7 @@ the SSM/PFL variant selected in the user's current configuration. The forced
 `SMPL_STATIONARY_ROBOT` hold is absent. The existing live camera/fitter producer
 continues independently; human physical contacts remain disabled.
 
-Configuration: `/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/mc_rtc-ssmpfl.yaml`. Controller widgets
+Configuration: `${SUPERBUILD}/datasets/panoramics-smpl/live/mc_rtc-ssmpfl.yaml`. Controller widgets
 connect to dedicated IPC endpoints `ssmpfl_gui_pub.ipc` and `ssmpfl_gui_rep.ipc`,
 with loopback TCP ports 14242/14343. Shared user configuration and other session
 processes were not changed. The controller module is linked read-only into a
@@ -40,15 +40,15 @@ The complete native simulator build and diff formatting checks passed.
 Run the same simulation (the camera/live fitter must already be running):
 
 ```sh
-SMPLH_CACHE=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/cache \
-SMPL_LIVE_PATH=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/latest.bin \
-SMPL_LIVE_STATUS_PATH=/home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/simulator-status.json \
+SMPLH_CACHE=${SUPERBUILD}/datasets/panoramics-smpl/live/cache \
+SMPL_LIVE_PATH=${SUPERBUILD}/datasets/panoramics-smpl/live/latest.bin \
+SMPL_LIVE_STATUS_PATH=${SUPERBUILD}/datasets/panoramics-smpl/live/simulator-status.json \
 SMPL_LIVE_TIMEOUT_S=0.5 SMPLH_CONTACT_MODE=off SMPLH_ROBOT_GROUP=3 \
 SMPLH_DISTANCE_MODE=sch_approx \
-MC_MUJOCO_GUI_PUB_URI=ipc:///home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/ssmpfl_gui_pub.ipc \
-MC_MUJOCO_GUI_REP_URI=ipc:///home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/ssmpfl_gui_rep.ipc \
-  /home/gilberto/workspace/build/mc_mujoco/src/mc_mujoco --sync \
-  -f /home/gilberto/workspace/safe-rl-qp-mc-rtc-superbuild/datasets/panoramics-smpl/live/mc_rtc-ssmpfl.yaml
+MC_MUJOCO_GUI_PUB_URI=ipc://${SUPERBUILD}/datasets/panoramics-smpl/live/ssmpfl_gui_pub.ipc \
+MC_MUJOCO_GUI_REP_URI=ipc://${SUPERBUILD}/datasets/panoramics-smpl/live/ssmpfl_gui_rep.ipc \
+  ${BUILD_ROOT}/mc_mujoco/src/mc_mujoco --sync \
+  -f ${SUPERBUILD}/datasets/panoramics-smpl/live/mc_rtc-ssmpfl.yaml
 ```
 
 Placement is still configured and uncalibrated. This is a simulation run, with

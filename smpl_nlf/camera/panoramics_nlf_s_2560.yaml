@@ -1,0 +1,72 @@
+# Local 2560x1280 live camera profile. Runtime NLF remains NLF-S.
+mode: panoramics_nlf_s
+pipeline_family: panoramics_target_locked
+entrypoint: scripts/run_panoramics.py
+historical_status: final_body_pipeline
+pipeline_config: deps/pano2kinematics/configs/methods/v2/final_full_body_source_matched_nlf_s.yaml
+
+erp:
+  source: live_shm_or_recorded_mp4
+  shm_socket: /tmp/theta_bgr.sock
+  width: 2560
+  height: 1280
+  fps: 30
+  target_side: right
+
+tangent:
+  fov_policy: source_matched_zoom_out_only
+  base_fov_deg: 55.0
+  min_fov_deg: 55.0
+  max_fov_deg: 140.0
+  raster_policy: source_matched_round_up
+  rounding_multiple: 16
+  raster_cap_px: 1600
+
+detection:
+  yolo_weights: models/pano2kinematics/yolo/yolo11m-pose.pt
+  bootstrap: yolo
+  continuous_yolo: false
+  bytetrack: bootstrap_only
+  recovery: yolo_rebootstrap_after_target_lock_failure
+
+nlf:
+  variant: nlf_s
+  weights: models/pano2kinematics/nlf/nlf_s_multi.torchscript
+  input_size: 256
+  canonical_output: 20_markers_plus_192_roi_support_queries
+  roi_support: sparse_canonical_full_body_192_points
+  confidence_thresholds:
+    keep: 0.60
+    recover: 0.45
+    hard_recover: 0.90
+    minimum_reliable_quality_joints: 4
+
+so3:
+  # Optional --init-mode so3 only. The orientation gate needs SMPL-X joints, so it
+  # always uses NLF-L, independent of the runtime model selected above.
+  orientation_gate_nlf_weights: models/pano2kinematics/nlf/nlf_l_multi_0.3.2.torchscript
+
+biomechanics:
+  marker_count: 20
+  marker_units: meters
+  tcp_host: 127.0.0.1
+  tcp_marker_port: 5555
+  tcp_output_port: 5557
+  opensim_model: deps/my_online_ik/data/upperlimb-biorob_nomuscle.osim
+
+filtering:
+  marker_max_jump_m: 0.18
+  marker_max_velocity_mps: 6.0
+  marker_ema_alpha: 0.6
+  q_one_euro_min_cutoff_hz: 30.0
+  q_one_euro_beta: 0.1
+  q_one_euro_derivative_cutoff_hz: 5.0
+
+hand_fusion:
+  enabled: false
+
+output:
+  q_stream: tcp_float64_17
+  recording: npz_json_manifest
+  trc: optional
+  display: opt_in

@@ -6,3 +6,5 @@ torchvision==0.25.0
 platformdirs==4.5.1
 mujoco==3.5.0
 smplx==0.1.28
+
+PyYAML
