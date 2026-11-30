@@ -7,12 +7,12 @@ from unittest.mock import patch
 
 import numpy as np
 from .test_pipeline import PANORAMICS_ROOT
-from .panoramics import use_checkout
+from smpl_nlf.panoramics import use_checkout
 
 if PANORAMICS_ROOT:
     use_checkout(Path(PANORAMICS_ROOT))
     from pano2kinematics.methods.v2.outputs import V2OutputWriter
-    from .async_output import AsyncV2OutputWriter
+    from smpl_nlf.async_output import AsyncV2OutputWriter
 
 
 

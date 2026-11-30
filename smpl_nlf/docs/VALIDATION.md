@@ -2,11 +2,11 @@
 
 ## Run the checks
 
-With the Python environment from the [live setup guide](README.md) active,
+With the Python environment from the [live setup guide](../README.md) active,
 run the package tests from the superbuild checkout.
 
 ```sh
-python -m unittest discover -s smpl_nlf -t . -v
+python -m unittest discover -s smpl_nlf/tests -t . -v
 python -m unittest discover -s tests -p 'test_smplh*.py' -v
 ```
 
@@ -57,5 +57,5 @@ RTX 5050 Laptop GPU. At a fixed 1600-pixel tangent size, fused projection
 reduced median projection time from 20.9 to 6.8 ms and increased processed
 headless throughput from 13.1 to 21.2 FPS. Runs with both viewers were strongly
 affected by target recovery and simulator load. See the separate
-[camera transport benchmark](camera/BENCHMARK.md) for host-side latency
+[camera transport benchmark](../camera/BENCHMARK.md) for host-side latency
 measurements across camera profiles.

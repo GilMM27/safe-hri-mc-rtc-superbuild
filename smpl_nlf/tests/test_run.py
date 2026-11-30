@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from .run import stage_live_cache
+from smpl_nlf.run import stage_live_cache
 
 
 class LiveLauncherContracts(unittest.TestCase):

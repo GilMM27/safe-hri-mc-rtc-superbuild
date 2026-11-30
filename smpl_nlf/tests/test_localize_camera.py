@@ -8,10 +8,10 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .fit import place
-from .localize_camera import erp_c0_rays, estimate_pose
-from .placement import BASE_FROM_LEVEL_C0, resolve_placement
-from .scene import set_camera_marker
+from smpl_nlf.fit import place
+from smpl_nlf.localize_camera import erp_c0_rays, estimate_pose
+from smpl_nlf.placement import BASE_FROM_LEVEL_C0, resolve_placement
+from smpl_nlf.scene import set_camera_marker
 
 
 class CameraLocalizationTest(unittest.TestCase):
@@ -62,7 +62,7 @@ class CameraLocalizationTest(unittest.TestCase):
         self.assertEqual(metadata['status'], 'configured_camera_extrinsic')
 
     def test_level_camera_axes_and_legacy_pelvis_anchor(self):
-        config = json.loads((Path(__file__).parent / 'kinova_camera_placement.example.json').read_text())
+        config = json.loads((Path(__file__).parents[1] / 'config/kinova_camera_placement.example.json').read_text())
         rotation, center, target = resolve_placement(config)
         np.testing.assert_allclose(rotation @ [0, 0, 1], [1, 0, 0])
         np.testing.assert_allclose(rotation @ [1, 0, 0], [0, -1, 0])
@@ -78,7 +78,7 @@ class CameraLocalizationTest(unittest.TestCase):
 
     def test_default_pose_marker_is_visible_and_noncolliding(self):
         import mujoco
-        placement = json.loads((Path(__file__).parent / 'kinova_camera_placement.example.json').read_text())
+        placement = json.loads((Path(__file__).parents[1] / 'config/kinova_camera_placement.example.json').read_text())
         with tempfile.TemporaryDirectory() as folder:
             model_path = Path(folder) / 'human.xml'
             model_path.write_text('<mujoco><worldbody/></mujoco>')

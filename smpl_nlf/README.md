@@ -10,7 +10,7 @@ Use a Linux superbuild with ROS 2 and Kinova support. Follow the
 Insta360 CameraSDK and a compatible private PANORAMICS checkout, including
 its submodules, model assets, SO(3) live-viewer changes, and
 `camera/insta360/streamer.cpp`. The superbuild pins the native bases and applies the live integration
-patches from `native/`.
+patches from `native/patches/`.
 
 Run from the superbuild checkout with your camera, SDK, and virtual environment paths.
 
@@ -103,6 +103,6 @@ snapshot readiness.
 
 ## Further workflows
 
-- [Record a sequence, build a cache, calibrate placement, or run native replay checks](REPLAY.md)
-- [Validation results and test commands](VALIDATION.md)
+- [Record a sequence, build a cache, calibrate placement, or run native replay checks](docs/REPLAY.md)
+- [Validation results and test commands](docs/VALIDATION.md)
 - [Camera latency benchmark and reproduction command](camera/BENCHMARK.md)
