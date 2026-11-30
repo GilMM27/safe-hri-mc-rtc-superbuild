@@ -258,7 +258,7 @@ else()
 endif()
 AddProject(mc_rtc
   GITHUB GilMM27/mc_rtc
-  GIT_TAG origin/feat/ssm-pfl-position-constraint
+  GIT_TAG origin/feat/ssm-pfl-constraint
   CMAKE_ARGS -DMC_LOG_UI_PYTHON_EXECUTABLE=${MC_LOG_UI_PYTHON_EXECUTABLE}
              ${MC_RTC_ROS_OPTION} ${MC_RTC_EXTRA_OPTIONS}
   DEPENDS ${mc_rtc_DEPENDS}
