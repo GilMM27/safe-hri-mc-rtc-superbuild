@@ -4,8 +4,9 @@ the initial guarded-mode measurements below describe the earlier run.
 
 # Live Kinova SSM/PFL run
 
-The visible isolated simulator is running `KinovaPositionSSMPFLDamperController`,
-the SSM/PFL variant selected in the user's current configuration. The forced
+This historical run used the standalone damper controller. The current
+`KinovaPositionSSMPFLController` uses the damper constraint integrated into
+`mc_rtc`. The forced
 `SMPL_STATIONARY_ROBOT` hold is absent. The existing live camera/fitter producer
 continues independently; human physical contacts remain disabled.
 
@@ -37,7 +38,8 @@ input checks were not relaxed. `ssmpfl-validation.json`, `ssmpfl-log-snapshot.cs
 bridge tests passed, including invalid-frame velocity reset and known motion.
 The complete native simulator build and diff formatting checks passed.
 
-Run the same simulation (the camera/live fitter must already be running):
+To repeat the simulation, select `KinovaPositionSSMPFLController` in the
+configuration below and start the camera/live fitter first:
 
 ```sh
 SMPLH_CACHE=${SUPERBUILD}/datasets/panoramics-smpl/live/cache \

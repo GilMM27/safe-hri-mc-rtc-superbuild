@@ -69,13 +69,12 @@ matching installed headers and libraries were backed up to
 
 ## Independent position-level prototype (2026-11-26)
 
-`prototypes/ssmpfl_position` contains a standalone position-level TVM
-implementation. It computes its own Jacobians, inertia, directional PFL
-allowance, SSM allowance, and moving-human pointwise budget; it does not copy
-the installed constraint's rows. Its distance function reports metres and
-local derivatives; a custom order-two task dynamic applies the speed rule.
-Soft relaxation is a virtual acceleration scaled by `dt` into m/s. TVM and
-the running controller were not changed.
+The standalone position-level TVM prototype evaluated here preceded the
+implementation now in `mc_rtc`. It computed its own Jacobians, inertia,
+directional PFL allowance, SSM allowance, and moving-human pointwise budget.
+Its distance function reported metres and local derivatives. A custom
+order-two task dynamic applied the speed rule, and soft relaxation used a
+virtual acceleration scaled by `dt` into m/s.
 
 In a 98-pair active-row case, separate solvers produced acceleration
 differences of `2.19e-14` (hard) and `5.30e-10` (soft); soft slack matched
