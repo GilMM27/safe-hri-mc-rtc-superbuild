@@ -8,10 +8,9 @@ import unittest
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation
-from smpl_nlf.live import LiveFitter,write_packet,HEADER,recovery_tracker,install_resumed_orientation
+from smpl_nlf.live import LiveFitter,write_packet,recovery_tracker,install_resumed_orientation
 from .test_pipeline import CHECKPOINT, PANORAMICS_ROOT
 
-PROBE = os.environ.get('SMPL_NLF_PROBE')
 FIT = os.environ.get('SMPL_NLF_FIT')
 CACHE = os.environ.get('SMPL_NLF_CACHE')
 
@@ -67,30 +66,6 @@ class LiveContracts(unittest.TestCase):
         for _ in range(11):self.assertEqual(tracker.reject({})['rejection_phase'],'hold')
         result=tracker.reject({})
         self.assertEqual(result['rejection_phase'],'active_recover');self.assertFalse(result['accepted'])
-
-    @unittest.skipUnless(PROBE, 'Requires configured SMPL/NLF integration fixtures')
-    def test_atomic_transport_expiry_invalidity_and_identity(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);identity='a'*64;(root/'live_identity.txt').write_text(identity)
-            packet=root/'latest.bin';env=dict(os.environ,SMPL_LIVE_PATH=str(packet),SMPL_LIVE_TIMEOUT_S='.1')
-            with subprocess.Popen([str(PROBE),str(root/'smplh_cache.bin')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env=env) as process:
-                def poll():
-                    process.stdin.write('poll\n');process.stdin.flush();return json.loads(process.stdout.readline())
-                self.assertFalse(poll()['fresh'])
-                qpos=np.r_[np.array([1,0,1]),np.tile([1,0,0,0],24)].astype(np.float32)
-                vertices=np.zeros((6890,3),np.float32)
-                def send(sequence,valid=True,session=12,identity=identity):
-                    write_packet(packet,identity,session,sequence,float(sequence),time.monotonic(),valid,qpos,vertices)
-                send(1);state=poll();self.assertTrue(state['fresh']);self.assertEqual(state['root_x'],1)
-                time.sleep(.12);self.assertFalse(poll()['fresh'])
-                send(2,False);state=poll();self.assertFalse(state['fresh']);self.assertTrue(state['have_pose']);self.assertEqual(state['root_x'],1)
-                send(3);self.assertTrue(poll()['fresh'])
-                send(4,identity='b'*64);state=poll();self.assertEqual(state['sequence'],3);self.assertGreater(state['rejected'],0)
-                send(2);self.assertEqual(poll()['sequence'],3)
-                send(1,False,session=13);state=poll();self.assertFalse(state['fresh']);self.assertTrue(state['have_pose']);self.assertEqual(state['root_x'],1)
-                send(2,session=13);state=poll();self.assertEqual(state['sequence'],2);self.assertTrue(state['fresh'])
-                self.assertEqual(packet.stat().st_size,HEADER.size+(99+6890*3)*4)
-                process.stdin.write('quit\n');process.stdin.flush();process.wait(timeout=3)
 
     @unittest.skipUnless(CHECKPOINT and FIT and CACHE and BRIDGE and SCENE, 'Requires configured SMPL/NLF integration fixtures')
     def test_live_fit_mesh_and_skeleton_use_same_shape_and_placement(self):

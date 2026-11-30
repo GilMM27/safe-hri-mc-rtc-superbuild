@@ -25,6 +25,6 @@ if(BUILD_TESTING)
   add_test(NAME smpl_nlf_transport
     COMMAND "${CMAKE_COMMAND}" -E env "SMPL_NLF_PROBE=$<TARGET_FILE:smpl_live_input_probe>"
             "${Python3_EXECUTABLE}" -m unittest
-            smpl_nlf.tests.test_live.LiveContracts.test_atomic_transport_expiry_invalidity_and_identity)
+            smpl_nlf.tests.test_transport)
   set_tests_properties(smpl_nlf_transport PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/..")
 endif()

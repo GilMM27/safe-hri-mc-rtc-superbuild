@@ -5,14 +5,12 @@ import json
 import os
 from pathlib import Path
 import secrets
-import struct
 import sys
 import threading
 import time
 import numpy as np
 
-MAGIC=b'SMPLLV1\0'
-HEADER=struct.Struct('<8sQQddII64s')
+from .live_packet import publish_packet
 
 
 def cache_identity(fit,cache):
@@ -50,12 +48,8 @@ def write_packet(path,identity,session,sequence,source_time,received_at,valid,qp
     vertices=np.zeros((6890,3),np.float32) if vertices is None else np.asarray(vertices,dtype='<f4')
     if qpos.shape!=(99,) or vertices.shape!=(6890,3):raise ValueError('Invalid live geometry dimensions')
     if valid and (not np.isfinite(qpos).all() or not np.isfinite(vertices).all()):raise ValueError('Nonfinite live geometry')
-    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
-    temporary=path.with_name(path.name+f'.{os.getpid()}.tmp')
-    with temporary.open('wb') as stream:
-        stream.write(HEADER.pack(MAGIC,session,sequence,source_time,received_at,int(valid),6890,identity.encode()))
-        stream.write(qpos.tobytes());stream.write(vertices.tobytes())
-    os.replace(temporary,path)
+    publish_packet(path, identity, session, sequence, source_time, received_at, valid,
+                   qpos.tobytes(), vertices.tobytes())
 
 
 class LiveFitter:
