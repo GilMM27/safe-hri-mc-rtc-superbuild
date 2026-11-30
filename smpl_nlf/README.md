@@ -9,8 +9,7 @@ Use a Linux superbuild with ROS 2 and Kinova support. Follow the
 [root README](../README.md) for system dependencies. Supply an unpacked
 Insta360 CameraSDK and a compatible private PANORAMICS checkout, including
 its submodules, model assets, SO(3) live-viewer changes, and
-`camera/insta360/streamer.cpp`. The superbuild pins the native bases and applies the live integration
-patches from `native/patches/`.
+`camera/insta360/streamer.cpp`. The live preset pins the dependency commits that contain the integration.
 
 Run from the superbuild checkout with your camera, SDK, and virtual environment paths.
 
