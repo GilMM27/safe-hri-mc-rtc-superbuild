@@ -80,15 +80,16 @@ Edit `~/.config/mc_rtc/mc_rtc.yaml` aka mc_config:
 
 ```yaml
 MainRobot: Kinova
-Enabled: KinovaHoldController # or choose from kinova_controllers/
+Enabled: KinovaPositionSSMPFLController
 Timestep: 0.001
 LogPolicy: threaded
 GUIServer:
   Enable: true
 ```
 
-`KinovaHoldController` holds the arm still for a first playback check. If you
-already have a compatible Kinova controller, use its name under `Enabled`.
+The superbuild fetches the [Kinova position controller](https://github.com/GilMM27/kinova_position_SSM_PFL_controller).
+It starts with the tool target at the initial position. Leave the target there
+for a stationary playback check.
 
 ## 4. Add the human to the MuJoCo scene
 

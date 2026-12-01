@@ -1,4 +1,6 @@
-# Kinova SSM+PFL simulation baseline
+# Kinova SSM+PFL sweep baseline (historical)
+
+For the current controller and playback setup, see the [playback guide](../smplh_playback/README.md).
 
 This controller is a sampled, pre-contact research baseline inspired by Lucci
 et al., *Combining Speed and Separation Monitoring With Power and Force Limiting
@@ -384,41 +386,8 @@ proof over the braking horizon if human motion changes. An approaching human
 can make the row infeasible even for a stationary robot. Sustained clamping,
 effective-mass variation, and post-contact force are outside this baseline.
 
-## Build and run
+## Reading the historical logs
 
-Start with the [SMPL-H playback guide](../smplh_playback/README.md) and a
-prepared licensed cache. The superbuild fetches the owned simulator fork:
-
-```sh
-cmake --build --preset relwithdebinfo --target mc_mujoco
-cmake -S kinova_controllers -B /tmp/kinova-ssm-build \
-  -DCMAKE_PREFIX_PATH=~/workspace/install
-cmake --build /tmp/kinova-ssm-build -j2
-cmake --install /tmp/kinova-ssm-build --prefix ~/workspace/install
-```
-
-Merge the `SSMPFL` block from
-[the example configuration](../kinova_controllers/examples/ssm_pfl_all_options.yaml)
-into `~/.config/mc_rtc/controllers/KinovaSweepController.yaml`, preserving
-any existing Sweep settings. Create that file from the example if it does not
-exist. Set
-`Enabled: KinovaSweepController`, `MainRobot: Kinova`, and `Timestep: 0.001`
-in `mc_rtc.yaml`. Enable the human object in `mc_mujoco.yaml` as in the
-playback guide. Start `mc_mujoco --sync`, then press **Kinova sweep → Start**
-in `mc_rtc_gui`. `Sweep.AutoStart: true` supports a scripted headless run.
-
-```sh
-export SMPLH_CACHE="$PWD/datasets/smplh_cache/<prepared-sequence>"
-export SMPLH_DISTANCE_EVERY=25
-export SMPLH_FREEZE_FRAME=0
-mc_mujoco --sync --without-visualization --without-mc-rtc-gui -f /tmp/ssm-pfl-frozen.yaml
-# For moving playback: unset SMPLH_FREEZE_FRAME and set HumanMode: moving.
-```
-
-The `-f` file can contain the global mc_rtc entries followed by the example
-controller configuration. A user controller override loads after that file,
-so inspect its Sweep values when reproducing a run. For isolated headless
-validation, `ClearGlobalPluginPath: true` prevents the optional ROS autoload.
 Use `mc_bin_utils show <log.bin>` to list signals and
 `python3 smplh_playback/analyze_ssm_pfl.py <log.bin>` to summarize sampled
 predicted QP-row and observed relative-closing residuals. In moving pointwise
@@ -463,13 +432,6 @@ plus `SSMPFL_at_speed_bound` and
 `SSMPFL_binding_regions`. A row at its bound is evidence that the solved QP
 used the full allowance; it does not by itself prove that the row changed the
 robot's motion compared with an unconstrained solve.
-
-Focused mathematical checks:
-
-```sh
-g++ -std=c++17 -O2 -I/usr/include/eigen3 tests/ssm_pfl_math.cpp -o /tmp/ssm-pfl-math
-/tmp/ssm-pfl-math
-```
 
 ## Validation on 2026-10-15
 
