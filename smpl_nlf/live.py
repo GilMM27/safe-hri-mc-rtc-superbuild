@@ -13,6 +13,17 @@ import numpy as np
 from .live_packet import publish_packet
 
 
+DEFAULT_MAX_FIT_RESIDUAL_M = 0.05
+
+
+def validate_fit_residual(residual, maximum):
+    """Reject failed or poorly fitted observations before they reach control."""
+    if not np.isfinite(maximum) or maximum <= 0:
+        raise ValueError('Maximum fit residual must be finite and positive')
+    if not np.isfinite(residual) or residual > maximum:
+        raise ValueError(f'Fit residual {residual:.4f} m exceeds {maximum:.4f} m')
+
+
 def cache_identity(fit,cache):
     """Bind live packets to the exact fixed shape, template and face ordering."""
     with np.load(fit/'fit.npz',allow_pickle=False) as data:
@@ -54,10 +65,13 @@ def write_packet(path,identity,session,sequence,source_time,received_at,valid,qp
 
 class LiveFitter:
     """One fitting worker; producer replaces queued observations instead of accumulating lag."""
-    def __init__(self,checkpoint,fit,cache,placement,packet,device='cuda:0'):
+    def __init__(self,checkpoint,fit,cache,placement,packet,device='cuda:0',
+                 max_fit_residual_m=DEFAULT_MAX_FIT_RESIDUAL_M):
         from .embedded import embedded_fitter
         from .placement import resolve_placement
 
+        validate_fit_residual(0.0,max_fit_residual_m)
+        self.max_fit_residual_m=max_fit_residual_m
         self.identity,self.beta,self.metadata=cache_identity(fit,cache)
         self.model,self.fitter=embedded_fitter(checkpoint,device)
         if self.model.provenance['template_sha256']!=self.metadata['model']['template_sha256']:
@@ -97,6 +111,7 @@ class LiveFitter:
             pose=result['pose_rotvecs'][0].cpu().numpy();vertices=evaluated['vertices'][0].cpu().numpy();joints=evaluated['joints'][0].cpu().numpy()
         if not all(np.isfinite(value).all() for value in (pose,vertices,joints)):raise ValueError('Nonfinite live fit')
         residual=float(np.sqrt(np.sum(((vertices-v)**2).sum(-1)*vw)/vw.sum()))
+        validate_fit_residual(residual,self.max_fit_residual_m)
         if self.shift is None:self.shift=self.target-self.rotation@joints[0]
         vertices=vertices@self.rotation.T+self.shift;joints=joints@self.rotation.T+self.shift
         matrices=Rotation.from_rotvec(pose.reshape(24,3)).as_matrix();matrices[0]=self.rotation@matrices[0]
@@ -259,6 +274,7 @@ def main():
     p.add_argument('--panoramics-root',type=Path,required=True);p.add_argument('--smpl-checkpoint',type=Path,required=True)
     p.add_argument('--device',default='cuda:0')
     p.add_argument('--live-fit-device',default='cpu')
+    p.add_argument('--live-max-fit-residual-m',type=float,default=DEFAULT_MAX_FIT_RESIDUAL_M)
     p.add_argument('--live-resume-initialization',type=Path)
     args,rest=p.parse_known_args()
     if '--smpl-output' not in rest:p.error('Live fitting requires --smpl-output')
@@ -266,7 +282,7 @@ def main():
     root=args.panoramics_root.resolve();use_checkout(root)
     torch.set_num_threads(2)
     live=LiveFitter(args.smpl_checkpoint,args.live_shape_fit,args.live_cache,json.loads(args.live_placement.read_text()),
-                    args.live_packet,args.live_fit_device)
+                    args.live_packet,args.live_fit_device,args.live_max_fit_residual_m)
     install_runner(live)
     if args.live_resume_initialization is not None:install_resumed_orientation(args.live_resume_initialization)
     from . import record

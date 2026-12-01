@@ -83,14 +83,21 @@ Larger patches can bridge more surface concavities. Set
 `SMPLH_SCH_PATCH_FACES=64` for the finer approximation used by earlier live runs.
 The controller still applies the configured sample-age and robot-witness checks.
 
-The launcher sets `SMPL_LIVE_TIMEOUT_S=5` and `SMPL_LIVE_HOLD_FOR_CONTROL=1`.
-After the first valid pose, an invalid or expired observation holds the last
-accepted mesh, skeleton, and capsules. Distance queries continue against the
-current robot state, using zero modeled human velocity until fresh consecutive
-observations provide a velocity estimate. The GUI marks the pose as held and
-the controller continues to check query age and robot witness consistency.
-A direct simulator launch with the hold flag omitted pauses control on
-unavailable stale input.
+The launcher sets `SMPL_LIVE_TIMEOUT_S=0.5` and
+`SMPL_LIVE_HOLD_FOR_CONTROL=0`. Invalid or expired input pauses control while
+retaining the last pose for display. Fresh valid input is needed to resume.
+The timeout is a provisional simulation default: the recorded source-to-publish
+p95 was 349 ms, and slower hosts can pause frequently. It does not account for
+camera exposure and encoding latency. Measure end-to-end latency and establish
+appropriate limits for each deployment.
+
+Fits with a weighted vertex RMS residual above 0.05 m are published as invalid.
+This threshold is a provisional quality screen informed by the recorded replay,
+not a validated bound on human position or a guarantee of detection. Calibrate
+and validate the threshold, camera placement, tracking coverage and stop behavior
+for the intended conditions. This simulation pipeline is not certified for
+hardware safety. Direct producer launches can set `--live-max-fit-residual-m` to
+a finite positive value appropriate to their validation.
 
 The producer keeps the latest queued observation and publishes each fitted
 pose with an atomic file rename. Each packet carries session and sequence IDs,

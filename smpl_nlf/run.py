@@ -65,6 +65,16 @@ def apply_local_config(parser, args):
         args.run_dir = run_root / f'{time.strftime("%Y%m%d-%H%M%S")}-{uuid4().hex[:12]}'
 
 
+def live_environment(cache, packet, live, gui_socket):
+    """Configure freshness and control policy explicitly, independent of the shell."""
+    return dict(os.environ, SMPLH_CACHE=str(cache), SMPL_LIVE_PATH=str(packet),
+                SMPL_LIVE_STATUS_PATH=str(live / 'simulator-status.json'),
+                SMPL_LIVE_TIMEOUT_S='0.5', SMPL_LIVE_HOLD_FOR_CONTROL='0',
+                SMPLH_CONTACT_MODE='off', SMPLH_ROBOT_GROUP='3', SMPLH_DISTANCE_MODE='sch_approx',
+                MC_MUJOCO_GUI_PUB_URI=f'ipc://{gui_socket}_pub.ipc',
+                MC_MUJOCO_GUI_REP_URI=f'ipc://{gui_socket}_rep.ipc')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--simulator-only', action='store_true', help='Use an already running producer')
@@ -139,12 +149,7 @@ def main():
         parser.error('Temporary directory path is too long for live Unix sockets')
     socket = str(ipc / 'camera.sock')
     gui_socket = ipc / 'mc_rtc'
-    env = dict(os.environ, SMPLH_CACHE=str(cache), SMPL_LIVE_PATH=str(packet),
-               SMPL_LIVE_STATUS_PATH=str(live / 'simulator-status.json'),
-               SMPL_LIVE_TIMEOUT_S='5', SMPL_LIVE_HOLD_FOR_CONTROL='1', SMPLH_CONTACT_MODE='off',
-               SMPLH_ROBOT_GROUP='3', SMPLH_DISTANCE_MODE='sch_approx',
-               MC_MUJOCO_GUI_PUB_URI=f'ipc://{gui_socket}_pub.ipc',
-               MC_MUJOCO_GUI_REP_URI=f'ipc://{gui_socket}_rep.ipc')
+    env = live_environment(cache, packet, live, gui_socket)
     # Larger SCH hulls reduce the number of mesh queries per control snapshot.
     env.setdefault('SMPLH_SCH_PATCH_FACES', '256')
     env.pop('SMPL_STATIONARY_ROBOT', None)
