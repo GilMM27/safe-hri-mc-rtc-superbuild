@@ -6,10 +6,18 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from smpl_nlf.run import stage_live_cache
+from smpl_nlf.run import live_environment, stage_live_cache
 
 
 class LiveLauncherContracts(unittest.TestCase):
+    def test_launcher_overrides_inherited_held_pose_policy(self):
+        from unittest.mock import patch
+        with patch.dict('os.environ', {'SMPL_LIVE_HOLD_FOR_CONTROL': '1',
+                                       'SMPL_LIVE_TIMEOUT_S': '10'}):
+            env = live_environment(Path('/cache'), Path('/packet'), Path('/run'), Path('/gui'))
+        self.assertEqual(env['SMPL_LIVE_HOLD_FOR_CONTROL'], '0')
+        self.assertEqual(env['SMPL_LIVE_TIMEOUT_S'], '0.5')
+
     def test_staged_cache_publishes_validated_identity_before_startup(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

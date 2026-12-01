@@ -1,6 +1,7 @@
 """Run the persistent live camera, dense fitter, and Kinova SSM/PFL simulator."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import hashlib
@@ -65,6 +66,16 @@ def apply_local_config(parser, args):
         args.run_dir = run_root / f'{time.strftime("%Y%m%d-%H%M%S")}-{uuid4().hex[:12]}'
 
 
+def live_environment(cache, packet, live, gui_socket):
+    """Configure freshness and control policy explicitly, independent of the shell."""
+    return dict(os.environ, SMPLH_CACHE=str(cache), SMPL_LIVE_PATH=str(packet),
+                SMPL_LIVE_STATUS_PATH=str(live / 'simulator-status.json'),
+                SMPL_LIVE_TIMEOUT_S='0.5', SMPL_LIVE_HOLD_FOR_CONTROL='0',
+                SMPLH_CONTACT_MODE='off', SMPLH_ROBOT_GROUP='3', SMPLH_DISTANCE_MODE='sch_approx',
+                MC_MUJOCO_GUI_PUB_URI=f'ipc://{gui_socket}_pub.ipc',
+                MC_MUJOCO_GUI_REP_URI=f'ipc://{gui_socket}_rep.ipc')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--simulator-only', action='store_true', help='Use an already running producer')
@@ -83,6 +94,7 @@ def main():
     parser.add_argument('--run-root', type=Path, help='Parent directory for automatic runs')
     parser.add_argument('--cache', type=Path)
     parser.add_argument('--fit', type=Path)
+    parser.add_argument('--live-max-fit-residual-m', type=float, help='Maximum accepted weighted vertex RMS in meters')
     parser.add_argument('--packet', type=Path, help='External producer packet for simulator-only mode')
     parser.add_argument('--panoramics-root', type=Path)
     parser.add_argument('--smpl-checkpoint', type=Path)
@@ -126,6 +138,9 @@ def main():
                      *(root / asset for asset in assets)):
             if not path.is_file():
                 parser.error(f'Missing live input: {path}')
+    if args.live_max_fit_residual_m is not None:
+        if args.simulator_only or not math.isfinite(args.live_max_fit_residual_m) or args.live_max_fit_residual_m <= 0:
+            parser.error('--live-max-fit-residual-m requires an internal producer and a finite positive value')
     if args.max_frames is not None and args.max_frames < 1:
         parser.error('--max-frames must be positive')
     live = args.run_dir.resolve()
@@ -139,12 +154,7 @@ def main():
         parser.error('Temporary directory path is too long for live Unix sockets')
     socket = str(ipc / 'camera.sock')
     gui_socket = ipc / 'mc_rtc'
-    env = dict(os.environ, SMPLH_CACHE=str(cache), SMPL_LIVE_PATH=str(packet),
-               SMPL_LIVE_STATUS_PATH=str(live / 'simulator-status.json'),
-               SMPL_LIVE_TIMEOUT_S='5', SMPL_LIVE_HOLD_FOR_CONTROL='1', SMPLH_CONTACT_MODE='off',
-               SMPLH_ROBOT_GROUP='3', SMPLH_DISTANCE_MODE='sch_approx',
-               MC_MUJOCO_GUI_PUB_URI=f'ipc://{gui_socket}_pub.ipc',
-               MC_MUJOCO_GUI_REP_URI=f'ipc://{gui_socket}_rep.ipc')
+    env = live_environment(cache, packet, live, gui_socket)
     # Larger SCH hulls reduce the number of mesh queries per control snapshot.
     env.setdefault('SMPLH_SCH_PATCH_FACES', '256')
     env.pop('SMPL_STATIONARY_ROBOT', None)
@@ -177,6 +187,8 @@ def main():
                     '--frame-width', '2560', '--frame-height', '1280', '--device', 'cuda:0',
                     '--live-fit-device', 'cpu',
                     '--output-root', str(live / ('recording-' + time.strftime('%Y%m%d-%H%M%S')))]
+        if args.live_max_fit_residual_m is not None:
+            producer.extend(['--live-max-fit-residual-m', str(args.live_max_fit_residual_m)])
         if not args.headless:
             producer.append('--display')
         if args.max_frames is not None:

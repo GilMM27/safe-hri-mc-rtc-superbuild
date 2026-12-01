@@ -56,9 +56,9 @@
                 "WITH_SMPL_NLF": "ON",
                 "WITH_Kinova": "ON",
                 "WITH_SMPLH_PLAYBACK": "ON",
-                "MC_RTC_SUPERBUILD_OVERRIDE_mc_mujoco_GIT_TAG": "94ea9ced3c0f2f7238fd9ba05398013e03fa4c69",
-                "MC_RTC_SUPERBUILD_OVERRIDE_kinova_position_SSM_PFL_controller_GIT_TAG": "2b1d5859ad1f96098f4095375ca777630fcc2be8",
-                "MC_RTC_SUPERBUILD_OVERRIDE_mc_rtc_GIT_TAG": "4b61e7b057fa0d77344a9c8732d0a7c3db29caa9"
+                "MC_RTC_SUPERBUILD_OVERRIDE_mc_mujoco_GIT_TAG": "e891273eb658aa25f383213358ff70642195073c",
+                "MC_RTC_SUPERBUILD_OVERRIDE_kinova_position_SSM_PFL_controller_GIT_TAG": "0a678eb58621a9b7e59c9a626c4bf347ff2d4194",
+                "MC_RTC_SUPERBUILD_OVERRIDE_mc_rtc_GIT_TAG": "083b7f151f8a937fe5f4a805e176a5f7f39a684f"
             }
         }
     ],

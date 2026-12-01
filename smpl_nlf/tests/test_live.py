@@ -8,7 +8,7 @@ import unittest
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation
-from smpl_nlf.live import LiveFitter,write_packet,recovery_tracker,install_resumed_orientation
+from smpl_nlf.live import LiveFitter,write_packet,recovery_tracker,install_resumed_orientation,validate_fit_residual
 from .test_pipeline import CHECKPOINT, PANORAMICS_ROOT
 
 FIT = os.environ.get('SMPL_NLF_FIT')
@@ -19,6 +19,71 @@ SCENE = os.environ.get('SMPL_NLF_SCENE')
 
 
 class LiveContracts(unittest.TestCase):
+    def test_fit_residual_rejects_bad_fit_before_anchoring_and_accepts_recovery(self):
+        class Fitter:
+            def fit_with_known_shape(self, *args, **kwargs):
+                return {'pose_rotvecs': torch.zeros((1, 72)), 'trans': torch.zeros((1, 3))}
+        class Model:
+            offset = .2
+            def __call__(self, **kwargs):
+                return {'vertices': torch.full((1, 6890, 3), self.offset),
+                        'joints': torch.zeros((1, 24, 3))}
+        live = LiveFitter.__new__(LiveFitter)
+        live.device = 'cpu'; live.beta = np.zeros(10, np.float32)
+        live.fitter = Fitter(); live.model = Model(); live.max_fit_residual_m = .05
+        live.rotation = np.eye(3); live.shift = None; live.target = np.array([1., 0., 1.])
+        fields = dict(smpl_vertices_camera_m=np.zeros((6890, 3)),
+                      smpl_joints_camera_m=np.zeros((24, 3)),
+                      smpl_vertices_uncertainty=np.full(6890, .1),
+                      smpl_joints_uncertainty=np.full(24, .1))
+        with self.assertRaisesRegex(ValueError, 'Fit residual'):
+            live.fit(fields)
+        self.assertIsNone(live.shift)
+        live.model.offset = .01
+        _, _, residual = live.fit(fields)
+        self.assertLess(residual, .05)
+        np.testing.assert_allclose(live.shift, live.target)
+
+    def test_fit_failure_publishes_invalid_then_recovers(self):
+        import threading
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            live = LiveFitter.__new__(LiveFitter)
+            live.condition = threading.Condition(); live.pending = None; live.stopping = False
+            live.metrics = Path(folder) / 'metrics.jsonl'; live.packet = Path(folder) / 'latest.bin'
+            live.identity = 'a' * 64; live.session = 1; live.dropped = 0; live.completed = 0
+            live.fit = lambda fields: (_ for _ in ()).throw(ValueError('Fit residual exceeds limit')) if fields == 'bad' else (np.zeros(99), np.zeros((6890, 3)), .01)
+            published = []
+            ready = threading.Event()
+            def capture(path, identity, session, sequence, source_time, received_at, valid, qpos, vertices):
+                published.append((sequence, valid))
+                ready.set()
+            with patch('smpl_nlf.live.write_packet', side_effect=capture):
+                live.thread = threading.Thread(target=live.run)
+                live.thread.start()
+                try:
+                    for sequence, fields in ((1, 'bad'), (2, 'good')):
+                        ready.clear()
+                        with live.condition:
+                            live.pending = (sequence, float(sequence), time.monotonic(), fields)
+                            live.condition.notify()
+                        self.assertTrue(ready.wait(2))
+                finally:
+                    live.close()
+            self.assertEqual(published, [(1, False), (2, True)])
+            rows = [json.loads(line) for line in live.metrics.read_text().splitlines()]
+            self.assertIn('Fit residual', rows[0]['error'])
+            self.assertTrue(rows[1]['valid'])
+
+    def test_fit_residual_rejects_invalid_thresholds_and_nonfinite_residual(self):
+        for maximum in (0, -1, float('inf'), float('nan')):
+            with self.subTest(maximum=maximum), self.assertRaises(ValueError):
+                validate_fit_residual(.01, maximum)
+        for residual in (float('inf'), float('nan'), .051):
+            with self.subTest(residual=residual), self.assertRaises(ValueError):
+                validate_fit_residual(residual, .05)
+        validate_fit_residual(.05, .05)
+
     @unittest.skipUnless(BRIDGE and SCENE and CACHE, 'Requires configured SMPL/NLF integration fixtures')
     def test_explicit_mesh_geometry_survives_smpl_initialization(self):
         with tempfile.TemporaryDirectory() as folder:
