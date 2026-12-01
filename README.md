@@ -172,6 +172,9 @@ available to the controller. See
 option, coordinate alignment, launch commands, region definitions, distance
 records, and limitations.
 
+For camera-driven SMPL/NLF playback with Kinova SSM+PFL, see the
+[live setup guide](smpl_nlf/README.md).
+
 ## Project architecture and QP guide
 
 See [the project architecture and QP guide](doc/architecture.md) for a map of
