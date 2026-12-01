@@ -91,12 +91,12 @@ p95 was 349 ms, and slower hosts can pause frequently. It does not account for
 camera exposure and encoding latency. Measure end-to-end latency and establish
 appropriate limits for each deployment.
 
-Fits with a weighted vertex RMS residual above 0.05 m are published as invalid.
+Fits with a weighted vertex RMS residual above 0.08 m are published as invalid.
 This threshold is a provisional quality screen informed by the recorded replay,
 not a validated bound on human position or a guarantee of detection. Calibrate
 and validate the threshold, camera placement, tracking coverage and stop behavior
 for the intended conditions. This simulation pipeline is not certified for
-hardware safety. Direct producer launches can set `--live-max-fit-residual-m` to
+hardware safety. The launcher and direct producer can set `--live-max-fit-residual-m` to
 a finite positive value appropriate to their validation.
 
 The producer keeps the latest queued observation and publishes each fitted

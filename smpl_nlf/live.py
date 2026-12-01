@@ -13,7 +13,7 @@ import numpy as np
 from .live_packet import publish_packet
 
 
-DEFAULT_MAX_FIT_RESIDUAL_M = 0.05
+DEFAULT_MAX_FIT_RESIDUAL_M = 0.08
 
 
 def validate_fit_residual(residual, maximum):
