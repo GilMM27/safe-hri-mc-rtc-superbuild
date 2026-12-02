@@ -1,4 +1,4 @@
-"""Opt-in dense recording through the unchanged PANORAMICS SO(3) runner."""
+"""Opt-in dense recording through PANORAMICS."""
 import argparse
 import importlib.util
 import os
@@ -17,15 +17,18 @@ def main():
     p.add_argument('--smpl-output',action='store_true')
     p.add_argument('--panoramics-root',type=Path,required=True)
     p.add_argument('--smpl-checkpoint',type=Path,required=True)
+    p.add_argument('--init-mode',choices=('legacy','so3'))
     args, rest = p.parse_known_args()
+    if args.init_mode is not None:
+        rest.extend(('--init-mode',args.init_mode))
     root = args.panoramics_root.resolve()
     use_checkout(root)
     plugins=root/'local_install/gstreamer'
     if (plugins/'libgstshm.so').is_file():
         os.environ['GST_PLUGIN_PATH']=str(plugins)+os.pathsep+os.environ.get('GST_PLUGIN_PATH','')
     if args.smpl_output:
-        if '--init-mode' not in rest or rest[rest.index('--init-mode')+1] != 'so3':
-            p.error('--smpl-output requires --init-mode so3 for physical-camera export')
+        if args.init_mode != 'so3' and not (args.init_mode == 'legacy' and '--live' in rest):
+            p.error('--smpl-output requires --init-mode so3 or --init-mode legacy with --live')
         model, fitter = embedded_fitter(args.smpl_checkpoint)
         regressor = model.J_regressor_post_lbs.cpu().numpy().copy()
         provenance = dict(model.provenance, canonical_sha256=sha256(root/'deps/pano2kinematics/pano2kinematics/models/canonical_verts/smpl.npy'),
@@ -46,6 +49,21 @@ def main():
         options['prediction_output_keys'] = (*options['prediction_output_keys'],*DENSE_KEYS)
         options['coordinate_contract'] = dict(options['coordinate_contract'],smpl_output=provenance)
         so3_adapter.POINT_KEYS += ('smpl_vertices_camera_m','smpl_joints_camera_m')
+        if args.init_mode == 'legacy':
+            run_live_erp = panoramics_runtime.run_live_erp
+
+            def run_legacy_with_camera_export(**kwargs):
+                # Legacy tracks directly on the physical ERP.
+                kwargs['prediction_export_transform'] = so3_adapter.OriginalCameraExport(
+                    np.eye(3),kwargs['frame_width'],kwargs['frame_height'])
+                kwargs['coordinate_contract'] = dict(
+                    options['coordinate_contract'],
+                    stored_metric_point_frame='original_physical_C0_x_right_y_down_z_forward',
+                    original_C0_rotation_in_frame_metadata=True,
+                    gravity_alignment_claimed=False)
+                return run_live_erp(**kwargs)
+
+            panoramics_runtime.run_live_erp = run_legacy_with_camera_export
     spec = importlib.util.spec_from_file_location('smpl_panoramics_entry',root/'scripts/run_panoramics.py')
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
     sys.argv = [str(root/'scripts/run_panoramics.py'),*rest]
