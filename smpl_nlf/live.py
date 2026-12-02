@@ -160,6 +160,34 @@ def recovery_tracker(base):
     return LiveRecoveryTracker
 
 
+class LegacyPreview:
+    def __init__(self, source):
+        from types import SimpleNamespace
+        from analyses.so3_orientation.async_viewer import AsyncIntegratedViewer
+
+        self.viewer = AsyncIntegratedViewer(source.shm_socket, source.frame_width, source.frame_height, source.fps)
+        self.viewer.source = SimpleNamespace(width=source.frame_width, height=source.frame_height,
+                                             original=None, rectification_s=0.)
+        self.closed = False
+
+    @property
+    def last_render_s(self):
+        return self.viewer.last_render_s
+
+    @property
+    def frame_interval_s(self):
+        return self.viewer.frame_interval_s
+
+    def __call__(self, frame, tangent, prediction, metadata):
+        self.viewer.source.original = frame
+        return self.viewer(frame, tangent, prediction, metadata)
+
+    def close(self):
+        if not self.closed:
+            self.closed = True
+            self.viewer.close()
+
+
 def install_runner(live):
     from pano2kinematics.methods.v2 import runner
     from pano2kinematics.methods.v2 import cubemap_initialization
@@ -170,6 +198,7 @@ def install_runner(live):
     def run(source,**options):
         previous=options.get('prediction_output_callback');export=options['prediction_export_transform']
         options['target_lock_class']=recovery_tracker(options['target_lock_class'])
+        physical=source.source if isinstance(source,RectifiedSource) else source
         fused=(os.environ.get('SMPL_NLF_FUSED_PROJECTION','1')!='0' and
                isinstance(source,RectifiedSource) and source.is_live and
                str(options['device']).startswith('cuda'))
@@ -177,13 +206,20 @@ def install_runner(live):
             source=LivePhysicalSource(source)
             if options.get('frame_viewer') is not None:
                 options['frame_viewer']=ReducedRectifiedViewer(options['frame_viewer'],export.basis)
-        physical=source.source
         def callback(**frame):
             result=previous(**frame) if previous is not None else None
             received=(physical.started_at+frame['timestamp_s']) if physical.started_at is not None else time.monotonic()
             live.submit(frame['prediction'],export.c0_from_cv(frame['state_used']),frame['timestamp_s'],received)
             return result
         options['prediction_output_callback']=callback
+        if options.get('initialization_mode') == 'live_yolo' and options.get('display'):
+            # Keep OpenCV window calls out of the inference process, including YOLO bootstrap.
+            preview = LegacyPreview(physical)
+            options.update(display=False, frame_viewer=preview)
+            try:
+                return original(source, **options)
+            finally:
+                preview.close()
         if not fused:return original(source,**options)
         original_project=runner._project_tangent
         original_overlay=runner._draw_local_overlay
