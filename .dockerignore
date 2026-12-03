@@ -11,3 +11,12 @@
 .git/
 .gitignore/
 .dockerignore
+/runs/
+/venv/
+/.venv/
+/.pytest_cache/
+/*.egg-info/
+/build/
+/datasets/
+/install/
+/devel/

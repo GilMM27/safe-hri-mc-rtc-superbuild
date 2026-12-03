@@ -3,15 +3,16 @@ if(NOT WITH_Kinova)
 endif()
 
 include(FetchContent)
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
 
 set(KINOVA_MJ_DESCRIPTION_COMMIT c96a32d28fb5da84da38c1da4d749e7a13212855)
 set(KINOVA_MJ_DESCRIPTION_DESTINATION "${CMAKE_INSTALL_PREFIX}/share/mc_mujoco/kinova_gen3")
 
 FetchContent_Declare(
   mujoco_menagerie
-  GIT_REPOSITORY https://github.com/google-deepmind/mujoco_menagerie.git
-  GIT_TAG "${KINOVA_MJ_DESCRIPTION_COMMIT}"
-  GIT_SHALLOW TRUE
+  URL "https://codeload.github.com/google-deepmind/mujoco_menagerie/tar.gz/${KINOVA_MJ_DESCRIPTION_COMMIT}"
 )
 FetchContent_MakeAvailable(mujoco_menagerie)
 

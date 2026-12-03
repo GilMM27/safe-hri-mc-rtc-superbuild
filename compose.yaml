@@ -1,0 +1,37 @@
+services:
+  simulator:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        BUILD_JOBS: ${BUILD_JOBS:-4}
+    init: true
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    network_mode: host
+    ipc: host
+    environment:
+      RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+    volumes:
+      - type: bind
+        source: ${SMPL_NLF_DATA_DIR:-./runs/producer}
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SMPL_NLF_RUNS_DIR:-./runs/simulator}
+        target: /runs
+        bind:
+          create_host_path: false
+    command:
+      - smpl-nlf-live
+      - --simulator-only
+      - --headless
+      - --cache
+      - /data/cache
+      - --run-root
+      - /runs
+      - --topic
+      - ${SMPL_NLF_TOPIC:-/smpl_nlf/pose}

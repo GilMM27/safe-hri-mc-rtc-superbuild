@@ -65,7 +65,9 @@ def apply_local_config(parser, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--simulator-only', action='store_true', help='Use an already running producer')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--simulator-only', action='store_true', help='Use an already running producer')
+    mode.add_argument('--producer-only', action='store_true', help='Run the camera and publish poses without MuJoCo')
     parser.add_argument('--dry-run', action='store_true', help='Print commands without starting processes')
     parser.add_argument('--headless', action='store_true')
     parser.add_argument('--simulator-headless', action='store_true',
@@ -98,9 +100,9 @@ def main():
     binary = args.prefix.resolve() / 'bin' if args.prefix else None
     simulator_path = binary / 'mc_mujoco' if binary else shutil.which('mc_mujoco')
     camera_path = binary / 'insta360_streamer' if binary else shutil.which('insta360_streamer')
-    if not simulator_path or not Path(simulator_path).is_file():
+    if not args.producer_only and (not simulator_path or not Path(simulator_path).is_file()):
         parser.error('mc_mujoco is required in --prefix/bin or PATH')
-    if args.packet is None:
+    if not args.producer_only and args.packet is None:
         prefix = args.prefix.resolve() if args.prefix else Path(simulator_path).resolve().parent.parent
         plugin_patterns = ('lib*/mc_plugins*/SMPLNLF.so', 'lib*/*/mc_plugins*/SMPLNLF.so')
         if not any(path.is_file() for pattern in plugin_patterns for path in prefix.glob(pattern)):
@@ -152,7 +154,8 @@ def main():
         parser.error(f'--run-dir must name a new directory: {live}')
     cache = args.cache.resolve() if args.simulator_only else live / 'cache'
     ipc_id = hashlib.sha256(os.fsencode(live)).hexdigest()[:12]
-    topic = args.topic or ('/smpl_nlf/pose' if args.simulator_only else f'/smpl_nlf/run_{ipc_id}/pose')
+    split_run = args.simulator_only or args.producer_only
+    topic = args.topic or ('/smpl_nlf/pose' if split_run else f'/smpl_nlf/run_{ipc_id}/pose')
     ipc = Path(tempfile.gettempdir()) / f'snlf-{os.getuid()}-{ipc_id}'
     if len(os.fsencode(ipc / 'camera.sock.15')) >= 108:
         parser.error('Temporary directory path is too long for live Unix sockets')
@@ -224,11 +227,12 @@ def main():
         if args.resume_initialization is not None:
             producer.extend(['--live-resume-initialization', str(args.resume_initialization.resolve())])
         commands.append(('producer', producer, live, producer_env))
-    simulator = [str(simulator_path), '--sync', '-f', str(live / 'mc_rtc.yaml'),
-                 '--mujoco-config', str(live / 'mc_mujoco.yaml')]
-    if args.headless or args.simulator_headless:
-        simulator.extend(['--without-visualization', '--without-mc-rtc-gui'])
-    commands.append(('simulator', simulator, live, env))
+    if not args.producer_only:
+        simulator = [str(simulator_path), '--sync', '-f', str(live / 'mc_rtc.yaml'),
+                     '--mujoco-config', str(live / 'mc_mujoco.yaml')]
+        if args.headless or args.simulator_headless:
+            simulator.extend(['--without-visualization', '--without-mc-rtc-gui'])
+        commands.append(('simulator', simulator, live, env))
     if args.dry_run:
         import shlex
         if not args.packet:
@@ -244,20 +248,21 @@ def main():
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
     try:
-        import yaml
+        if not args.producer_only:
+            import yaml
 
-        profile = yaml.safe_load((CONFIG / 'kinova_live.yaml').read_text())
-        profile.update(LogDirectory=str(live))
-        if args.packet:
-            profile.update(Plugins=[], ClearGlobalPluginPath=True)
-        profile['ControllerModulePaths'] = [str(live / 'controller')]
-        profile['GUIServer']['IPC'] = {'Socket': str(gui_socket)}
-        (live / 'mc_rtc.yaml').write_text(yaml.safe_dump(profile))
-        shutil.copyfile(CONFIG / 'mujoco_live.yaml', live / 'mc_mujoco.yaml')
-        config_dir = live / 'controller/etc'
-        config_dir.mkdir(parents=True)
-        shutil.copyfile(CONFIG / 'kinova_controller.yaml',
-                        config_dir / 'KinovaPositionSSMPFLController.yaml')
+            profile = yaml.safe_load((CONFIG / 'kinova_live.yaml').read_text())
+            profile.update(LogDirectory=str(live))
+            if args.packet:
+                profile.update(Plugins=[], ClearGlobalPluginPath=True)
+            profile['ControllerModulePaths'] = [str(live / 'controller')]
+            profile['GUIServer']['IPC'] = {'Socket': str(gui_socket)}
+            (live / 'mc_rtc.yaml').write_text(yaml.safe_dump(profile))
+            shutil.copyfile(CONFIG / 'mujoco_live.yaml', live / 'mc_mujoco.yaml')
+            config_dir = live / 'controller/etc'
+            config_dir.mkdir(parents=True)
+            shutil.copyfile(CONFIG / 'kinova_controller.yaml',
+                            config_dir / 'KinovaPositionSSMPFLController.yaml')
         if not args.simulator_only:
             stage_live_cache(args.cache, cache, args.fit, args.placement)
         for name, command, cwd, child_env in commands:

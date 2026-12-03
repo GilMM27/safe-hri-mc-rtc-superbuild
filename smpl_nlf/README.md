@@ -42,6 +42,87 @@ time, and needs OpenCV, FFmpeg, and the GStreamer tools and shared-memory plugin
 For Python development, install the package in the active environment with
 `python -m pip install -e .`.
 
+## Docker Compose
+
+Use Docker Engine and Compose on an x86-64 Linux host. The image includes ROS 2 Jazzy,
+MuJoCo, the Kinova SSM+PFL controller, the `SMPLNLF` plugin and its launcher.
+Run Panoramics, the Insta360 streamer, and the Python fitter on the same host.
+The image can be built without the private checkout, model weights, or SDK.
+
+From the repository root, build the image and create the simulator log directory.
+
+```sh
+docker compose build
+mkdir -p runs/simulator
+```
+
+On the host, set up Panoramics and its Python environment as above. Install
+ROS 2 Jazzy with `rclpy` and `std_msgs`, and set up the
+[launcher configuration below](#launcher-configuration). If you already have
+the camera streamer from a host superbuild, put its `bin` directory on `PATH`.
+You can also build just the streamer with the SDK, OpenCV and FFmpeg headers.
+
+```sh
+cmake -S smpl_nlf/camera -B build/compose-camera \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DPANORAMICS_ROOT="$PANORAMICS_ROOT" -DINSTA360_SDK_ROOT="$INSTA360_SDK_ROOT"
+cmake --build build/compose-camera
+export PATH="$PWD/build/compose-camera:$PATH"
+```
+
+In the Panoramics Python environment, launch the camera and fitter with the
+same ROS domain and topic as Compose.
+
+```sh
+source /opt/ros/jazzy/setup.bash
+unset ROS_LOCALHOST_ONLY
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+export ROS_DOMAIN_ID=0
+python -m smpl_nlf.run --producer-only --run-dir runs/producer --topic /smpl_nlf/pose
+```
+
+Once the launcher starts the producer, run the simulator from the repository
+root in another terminal. It mounts the producer's staged cache read-only and
+writes `simulator.log` and `simulator-status.json` under `runs/simulator`.
+The container shares the host network and IPC namespaces for Fast DDS
+localhost discovery and shared-memory transport.
+
+```sh
+HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up
+```
+
+The default simulator is headless. For a new camera run, choose a fresh
+`--run-dir` and set `SMPL_NLF_DATA_DIR` to that directory when starting Compose.
+The directory must contain `cache/human.xml`, `cache/smplh_cache.bin`,
+`cache/live_identity.txt`, and the other cache assets. Use a staged cache with
+paths relative to the XML so the mesh resolves inside the container. You can
+start Compose with an existing staged cache while the camera is off. The ROS
+consumer will wait for fresh poses with that cache identity. Set
+`SMPL_NLF_RUNS_DIR` to use another existing log directory. If you change
+`ROS_DOMAIN_ID` or set `SMPL_NLF_TOPIC` for Compose, use the same domain and
+topic in the producer terminal.
+
+On an X11 desktop with `xauth`, launch the MuJoCo viewer using a temporary
+authority file for the current display.
+
+```sh
+xauth_file=$(mktemp)
+xauth nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -f "$xauth_file" nmerge -
+HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose run --rm \
+  -e DISPLAY -e XAUTHORITY=/tmp/host.Xauthority \
+  -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+  -v "$xauth_file:/tmp/host.Xauthority:ro" \
+  simulator smpl-nlf-live --simulator-only --cache /data/cache --run-root /runs \
+  --topic "${SMPL_NLF_TOPIC:-/smpl_nlf/pose}"
+rm -f "$xauth_file"
+```
+
+To exercise the file transport with a packet in the mounted directory, run
+`docker compose run --rm simulator smpl-nlf-live --simulator-only --headless
+--cache /data/cache --run-root /runs --packet /data/latest.bin`. The packet must
+match the cache identity and satisfy the live timestamp checks.
+
 ## Launcher configuration
 
 Save your reusable paths in `~/.config/smpl-nlf/live.yaml` (or

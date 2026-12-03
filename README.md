@@ -12,6 +12,7 @@
   - [Bashrc](#bashrc)
   - [Running the Kinova Gen3 in MuJoCo](#running-the-kinova-gen3-in-mujoco)
 - [SMPL-H / AMASS human playback](#smpl-h--amass-human-playback)
+- [Run the live simulator with Docker Compose](#run-the-live-simulator-with-docker-compose)
 - [Project architecture and QP guide](#project-architecture-and-qp-guide)
 - [mc_rtc robots](#mc_rtc-robots)
 - [Contributing and issues](#contributing-and-issues)
@@ -174,6 +175,13 @@ records, and limitations.
 
 For camera-driven SMPL/NLF playback with Kinova SSM+PFL, see the
 [live setup guide](smpl_nlf/README.md).
+
+## Run the live simulator with Docker Compose
+
+Compose builds the Kinova/MuJoCo simulator and the SMPL/NLF ROS 2 consumer on
+Linux. Panoramics and the Insta360 camera run on the same host and publish poses
+to the container. See the [Compose guide](smpl_nlf/README.md#docker-compose) for
+build, launch, and viewer commands.
 
 ## Project architecture and QP guide
 
