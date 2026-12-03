@@ -258,7 +258,7 @@ else()
 endif()
 # Pin the fork commit containing the live integration.
 if(WITH_SMPL_NLF)
-  set(mc_rtc_GIT_TAG a87e31e235674d7ef75563cda60ef9ba39401ded)
+  set(mc_rtc_GIT_TAG 2a0dee8cfba7acdc4311d34486c19305f9113539)
   set(mc_rtc_APT_PACKAGES)
 else()
   set(mc_rtc_GIT_TAG origin/feat/ssm-pfl-constraint)
