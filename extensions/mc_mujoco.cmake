@@ -29,9 +29,15 @@ if(WITH_SMPLH_PLAYBACK)
   endif()
 endif()
 
+# Pin the fork commit containing the live integration.
+if(WITH_SMPL_NLF)
+  set(mc_mujoco_GIT_TAG 74193e7938c008934bdd915945d88b686ec84c26)
+else()
+  set(mc_mujoco_GIT_TAG origin/feat/ssmpfl-collision-geometry-config)
+endif()
 AddProject(mc_mujoco
   GITHUB GilMM27/mc_mujoco
-  GIT_TAG origin/feat/ssmpfl-collision-geometry-config
+  GIT_TAG ${mc_mujoco_GIT_TAG}
   CMAKE_ARGS -DMUJOCO_ROOT_DIR=${MUJOCO_ROOT_DIR}
   DEPENDS mc_rtc human_robot_distance_api
 )

@@ -11,6 +11,7 @@ from smplh_playback.prepare import segment
 from smplh_playback.contact_proxies import SEGMENTS, capsule_axis
 
 MAGIC=b'SMPLC2\0\0'
+CAPSULE_FIT_VERSION = 2
 REGIONS={
     'head':[15], 'torso':[0,3,6,9,12,13,14],
     'left_upper_arm':[16], 'left_forearm':[18], 'left_hand':[20,22],
@@ -26,6 +27,50 @@ def source_frame(times,valid,elapsed):
     index=min(int(np.searchsorted(times,times[0]+elapsed,side='right')-1),len(times)-1)
     available=np.flatnonzero(valid[:index+1])
     return index,(int(available[-1]) if len(available) else None),not bool(valid[index])
+
+
+def fit_capsule(points, axis=None):
+    """Fit a compact capsule to at least 95% of the region's rest vertices."""
+    points = np.asarray(points, dtype=np.float64)
+    if not len(points) or not np.isfinite(points).all():
+        raise ValueError("Capsule fitting requires finite region vertices")
+    if axis is None:
+        center = np.median(points, axis=0)
+        distance = np.linalg.norm(points - center, axis=1)
+        axis = capsule_axis(points[distance <= np.quantile(distance, 0.95)])
+    axis = np.asarray(axis, dtype=np.float64)
+    norm = np.linalg.norm(axis)
+    if not np.isfinite(norm) or norm < 1e-10:
+        raise ValueError("Capsule fitting requires a nonzero axis")
+    axis = axis / norm
+
+    along = points @ axis
+    transverse = points - along[:, None] * axis
+    offset = np.median(transverse, axis=0)
+    offset -= (offset @ axis) * axis
+    radial_squared = np.sum((transverse - offset) ** 2, axis=1)
+    lower, upper = np.quantile(along, [0.025, 0.975])
+    middle = (lower + upper) / 2
+
+    # Fit the radius to distance from a finite segment, including the rounded ends.
+    # Select the smallest-volume candidate at the same vertex coverage.
+    best = None
+    best_volume = np.inf
+    coverage_index = int(np.ceil(0.95 * len(points))) - 1
+    for lower_endpoint in np.linspace(lower, middle, 13):
+        for upper_endpoint in np.linspace(middle, upper, 13):
+            start, stop = lower_endpoint, upper_endpoint
+            # MuJoCo's fromto representation needs a nonzero segment, even for a sphere-like fit.
+            if stop - start < 0.002:
+                start, stop = middle - 0.001, middle + 0.001
+            axial_gap = along - np.clip(along, start, stop)
+            distance_squared = radial_squared + axial_gap ** 2
+            radius = max(0.015, float(np.sqrt(np.partition(distance_squared, coverage_index)[coverage_index])))
+            volume = radius ** 2 * (stop - start + 4 * radius / 3)
+            if volume < best_volume:
+                best_volume = volume
+                best = np.stack((offset + start * axis, offset + stop * axis)), radius
+    return best
 
 
 def prepare(source,output):
@@ -82,13 +127,13 @@ def prepare(source,output):
     capsule_local=[];capsule_radii=[];capsule_joints=[]
     for name,joint,end in SEGMENTS:
         points=d['rest_vertices'][labels==names.index(name)]-rest[joint]
-        axis=rest[end]-rest[joint] if end is not None else capsule_axis(points)
-        axis=axis/np.linalg.norm(axis);along=points@axis
-        endpoints=np.r_[axis*along.min(),axis*along.max()]
-        radius=max(.015,float(np.linalg.norm(points-along[:,None]*axis,axis=1).max()))
-        capsule_local.append(endpoints.reshape(2,3));capsule_radii.append(radius);capsule_joints.append(joint)
+        axis = rest[end] - rest[joint] if end is not None else None
+        endpoints, radius = fit_capsule(points, axis)
+        capsule_local.append(endpoints)
+        capsule_radii.append(radius)
+        capsule_joints.append(joint)
         ET.SubElement(bodies[joint],'geom',name='smpl_capsule_'+name,type='capsule',
-                      size=str(radius),fromto=' '.join(map(str,endpoints)),contype='0',conaffinity='0',group='4',rgba='.9 .4 .1 .35')
+                      size=str(radius),fromto=' '.join(map(str,endpoints.ravel())),contype='0',conaffinity='0',group='4',rgba='.9 .4 .1 .35')
     # Portable posed geometry for simulator-free distance providers.
     endpoints=np.full((n,len(SEGMENTS),2,3),np.nan,np.float32)
     relative=Rotation.from_rotvec(d['pose_rotvecs'][valid].reshape(-1,3)).as_matrix().reshape(-1,24,3,3)

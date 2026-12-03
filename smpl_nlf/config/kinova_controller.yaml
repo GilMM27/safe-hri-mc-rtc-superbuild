@@ -1,5 +1,5 @@
 # Override the installed position-damper controller profile for live simulation.
-SSMPFL:
-  SeparationGeometry: mesh
-  MaxSampleAgeSeconds: 0.25
-  MaxModelWitnessErrorM: 0.25
+robots:
+  human:
+    module: SMPLH
+    passive: true

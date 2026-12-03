@@ -256,9 +256,16 @@ if(EMSCRIPTEN)
 else()
   set(MC_RTC_EXTRA_OPTIONS)
 endif()
+# Pin the fork commit containing the live integration.
+if(WITH_SMPL_NLF)
+  set(mc_rtc_GIT_TAG a87e31e235674d7ef75563cda60ef9ba39401ded)
+  set(mc_rtc_APT_PACKAGES)
+else()
+  set(mc_rtc_GIT_TAG origin/feat/ssm-pfl-constraint)
+endif()
 AddProject(mc_rtc
   GITHUB GilMM27/mc_rtc
-  GIT_TAG origin/feat/ssm-pfl-constraint
+  GIT_TAG ${mc_rtc_GIT_TAG}
   CMAKE_ARGS -DMC_LOG_UI_PYTHON_EXECUTABLE=${MC_LOG_UI_PYTHON_EXECUTABLE}
              ${MC_RTC_ROS_OPTION} ${MC_RTC_EXTRA_OPTIONS}
   DEPENDS ${mc_rtc_DEPENDS}

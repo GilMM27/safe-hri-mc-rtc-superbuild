@@ -9,13 +9,28 @@ from scipy.spatial.transform import Rotation
 from smpl_nlf.embedded import embedded_fitter
 from smpl_nlf.fit import fit_track,place,load_recording
 from smpl_nlf.observations import dense_runtime,sanitize,validate_times
-from smpl_nlf.playback import prepare,source_frame,MAGIC
+from smpl_nlf.playback import fit_capsule,prepare,source_frame,MAGIC
 
 CHECKPOINT = os.environ.get('NLF_SMPL_CHECKPOINT')
 TOPOLOGY = os.environ.get('SMPL_TOPOLOGY')
 PANORAMICS_ROOT = os.environ.get('PANORAMICS_ROOT')
 
 class Contracts(unittest.TestCase):
+    def test_capsule_fit_resists_outliers_and_offsets_the_axis(self):
+        angles = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+        rings = np.linspace(-0.25, 0.25, 15)
+        points = np.array([[0.1 + 0.04 * np.cos(a), 0.04 * np.sin(a), z]
+                           for z in rings for a in angles])
+        outliers = [[-0.3, 0.4, 1.2], [0.5, 0.1, -1.]]
+        (start, end), radius = fit_capsule(np.vstack((points, outliers)), [0, 0, 1])
+        np.testing.assert_allclose([start[:2], end[:2]], [[0.1, 0], [0.1, 0]], atol=0.002)
+        self.assertLess(radius, 0.065)
+        self.assertLess(end[2] - start[2] + 2 * radius, 0.59)
+        gap = points[:, 2] - np.clip(points[:, 2], start[2], end[2])
+        radial = points[:, :2] - start[:2]
+        distance = np.sqrt(np.sum(radial ** 2, axis=1) + gap ** 2)
+        self.assertGreaterEqual(np.mean(distance <= radius + 1e-10), 0.95)
+
     def test_dense_query_and_preserved_tracking(self):
         class Base:
             vertex_count=0

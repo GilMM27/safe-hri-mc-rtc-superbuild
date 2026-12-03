@@ -1,4 +1,4 @@
-"""Latest-observation live SMPL fitting and atomic local delivery to mc_mujoco."""
+"""Latest-observation live SMPL fitting and ROS delivery to mc_rtc."""
 import argparse
 import hashlib
 import json
@@ -10,7 +10,7 @@ import threading
 import time
 import numpy as np
 
-from .live_packet import publish_packet
+from .live_packet import encode_packet, publish_packet
 
 
 def cache_identity(fit,cache):
@@ -41,20 +41,25 @@ def cache_identity(fit,cache):
     return digest,beta,metadata
 
 
-def write_packet(path,identity,session,sequence,source_time,received_at,valid,qpos=None,vertices=None):
+def write_packet(path,identity,session,sequence,source_time,received_at,valid,qpos=None,vertices=None, *, publisher=None):
     if len(identity)!=64:raise ValueError('Expected a SHA256 cache identity')
     if not np.isfinite([source_time,received_at]).all() or received_at<=0:raise ValueError('Invalid source timestamps')
     qpos=np.zeros(99,np.float32) if qpos is None else np.asarray(qpos,dtype='<f4')
     vertices=np.zeros((6890,3),np.float32) if vertices is None else np.asarray(vertices,dtype='<f4')
     if qpos.shape!=(99,) or vertices.shape!=(6890,3):raise ValueError('Invalid live geometry dimensions')
     if valid and (not np.isfinite(qpos).all() or not np.isfinite(vertices).all()):raise ValueError('Nonfinite live geometry')
-    publish_packet(path, identity, session, sequence, source_time, received_at, valid,
-                   qpos.tobytes(), vertices.tobytes())
+    fields = (identity, session, sequence, source_time, received_at, valid,
+              qpos.tobytes(), vertices.tobytes())
+    if publisher is None:
+        publish_packet(path, *fields)
+    else:
+        publisher.publish(encode_packet(*fields))
+
 
 
 class LiveFitter:
     """One fitting worker; producer replaces queued observations instead of accumulating lag."""
-    def __init__(self,checkpoint,fit,cache,placement,packet,device='cuda:0'):
+    def __init__(self,checkpoint,fit,cache,placement,packet,device='cuda:0', *, topic=None, metrics=None):
         from .embedded import embedded_fitter
         from .placement import resolve_placement
 
@@ -62,12 +67,18 @@ class LiveFitter:
         self.model,self.fitter=embedded_fitter(checkpoint,device)
         if self.model.provenance['template_sha256']!=self.metadata['model']['template_sha256']:
             raise ValueError('Live fitting model and fixed-shape template differ')
-        self.device=device;self.packet=Path(packet);self.session=secrets.randbits(63)
+        self.device=device;self.packet=packet;self.session=secrets.randbits(63)
         self.rotation,self.shift,self.target=resolve_placement(placement)
         self.condition=threading.Condition();self.pending=None;self.stopping=False
         self.dropped=0;self.completed=0;self.thread=threading.Thread(target=self.run,name='smpl-live-fitter')
-        self.packet.parent.mkdir(parents=True,exist_ok=True)
-        self.sequence=0;self.metrics=self.packet.with_suffix('.producer.jsonl')
+        self.sequence = 0
+        self.metrics = Path(metrics) if metrics is not None else Path(packet).with_suffix('.producer.jsonl')
+        self.metrics.parent.mkdir(parents=True, exist_ok=True)
+        self.publisher = None
+        if topic:
+            from .ros_pose import PosePublisher
+
+            self.publisher = PosePublisher(topic)
         self.thread.start()
 
     def submit(self,prediction,rotation,source_time,received_at):
@@ -116,8 +127,9 @@ class LiveFitter:
                     if fields is not None:qpos,vertices,residual=self.fit(fields);valid=True
                 except Exception as exc:error=f'{type(exc).__name__}: {exc}'
                 try:
-                    write_packet(self.packet,self.identity,self.session,sequence,source_time,received_at,valid,qpos,vertices)
-                except OSError as exc:error=f'Transport: {exc}';valid=False
+                    write_packet(self.packet,self.identity,self.session,sequence,source_time,received_at,valid,qpos,vertices,
+                                 publisher=self.publisher)
+                except Exception as exc:error=f'Transport: {exc}';valid=False
                 self.completed+=1
                 row=dict(sequence=sequence,source_time_s=source_time,source_received_monotonic_s=received_at,
                          published_monotonic_s=time.monotonic(),valid=valid,error=error,residual_m=residual,
@@ -129,7 +141,9 @@ class LiveFitter:
 
     def close(self):
         with self.condition:self.stopping=True;self.condition.notify()
-        self.thread.join(timeout=10)
+        self.thread.join()
+        if self.publisher is not None:
+            self.publisher.close()
 
 
 def recovery_tracker(base):
@@ -145,6 +159,34 @@ def recovery_tracker(base):
     return LiveRecoveryTracker
 
 
+class LegacyPreview:
+    def __init__(self, source):
+        from types import SimpleNamespace
+        from analyses.so3_orientation.async_viewer import AsyncIntegratedViewer
+
+        self.viewer = AsyncIntegratedViewer(source.shm_socket, source.frame_width, source.frame_height, source.fps)
+        self.viewer.source = SimpleNamespace(width=source.frame_width, height=source.frame_height,
+                                             original=None, rectification_s=0.)
+        self.closed = False
+
+    @property
+    def last_render_s(self):
+        return self.viewer.last_render_s
+
+    @property
+    def frame_interval_s(self):
+        return self.viewer.frame_interval_s
+
+    def __call__(self, frame, tangent, prediction, metadata):
+        self.viewer.source.original = frame
+        return self.viewer(frame, tangent, prediction, metadata)
+
+    def close(self):
+        if not self.closed:
+            self.closed = True
+            self.viewer.close()
+
+
 def install_runner(live):
     from pano2kinematics.methods.v2 import runner
     from pano2kinematics.methods.v2 import cubemap_initialization
@@ -155,6 +197,7 @@ def install_runner(live):
     def run(source,**options):
         previous=options.get('prediction_output_callback');export=options['prediction_export_transform']
         options['target_lock_class']=recovery_tracker(options['target_lock_class'])
+        physical=source.source if isinstance(source,RectifiedSource) else source
         fused=(os.environ.get('SMPL_NLF_FUSED_PROJECTION','1')!='0' and
                isinstance(source,RectifiedSource) and source.is_live and
                str(options['device']).startswith('cuda'))
@@ -162,13 +205,20 @@ def install_runner(live):
             source=LivePhysicalSource(source)
             if options.get('frame_viewer') is not None:
                 options['frame_viewer']=ReducedRectifiedViewer(options['frame_viewer'],export.basis)
-        physical=source.source
         def callback(**frame):
             result=previous(**frame) if previous is not None else None
             received=(physical.started_at+frame['timestamp_s']) if physical.started_at is not None else time.monotonic()
             live.submit(frame['prediction'],export.c0_from_cv(frame['state_used']),frame['timestamp_s'],received)
             return result
         options['prediction_output_callback']=callback
+        if options.get('initialization_mode') == 'live_yolo' and options.get('display'):
+            # Keep OpenCV window calls out of the inference process, including YOLO bootstrap.
+            preview = LegacyPreview(physical)
+            options.update(display=False, frame_viewer=preview)
+            try:
+                return original(source, **options)
+            finally:
+                preview.close()
         if not fused:return original(source,**options)
         original_project=runner._project_tangent
         original_overlay=runner._draw_local_overlay
@@ -255,18 +305,23 @@ def main():
     from .panoramics import use_checkout
 
     p=argparse.ArgumentParser(add_help=False,allow_abbrev=False)
-    for name in ('shape-fit','cache','placement','packet'):p.add_argument('--live-'+name,type=Path,required=True)
+    for name in ('shape-fit','cache','placement'):p.add_argument('--live-'+name,type=Path,required=True)
+    transport = p.add_mutually_exclusive_group(required=True)
+    transport.add_argument('--live-packet', type=Path)
+    transport.add_argument('--live-topic')
+    p.add_argument('--live-metrics', type=Path)
     p.add_argument('--panoramics-root',type=Path,required=True);p.add_argument('--smpl-checkpoint',type=Path,required=True)
     p.add_argument('--device',default='cuda:0')
     p.add_argument('--live-fit-device',default='cpu')
     p.add_argument('--live-resume-initialization',type=Path)
     args,rest=p.parse_known_args()
+    if args.live_topic and args.live_metrics is None:p.error('--live-topic requires --live-metrics')
     if '--smpl-output' not in rest:p.error('Live fitting requires --smpl-output')
     if '--live' not in rest:p.error('Live fitting requires a live camera source')
     root=args.panoramics_root.resolve();use_checkout(root)
     torch.set_num_threads(2)
     live=LiveFitter(args.smpl_checkpoint,args.live_shape_fit,args.live_cache,json.loads(args.live_placement.read_text()),
-                    args.live_packet,args.live_fit_device)
+                    args.live_packet,args.live_fit_device,topic=args.live_topic,metrics=args.live_metrics)
     install_runner(live)
     if args.live_resume_initialization is not None:install_resumed_orientation(args.live_resume_initialization)
     from . import record

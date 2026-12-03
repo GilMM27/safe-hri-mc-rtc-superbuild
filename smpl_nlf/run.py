@@ -20,7 +20,7 @@ CAMERA_CONFIG = RESOURCES / 'camera/panoramics_nlf_s_2560.yaml'
 
 
 LOCAL_PATH_OPTIONS = ('panoramics_root', 'fit', 'cache', 'placement',
-                      'smpl_checkpoint', 'camera_config', 'run_root', 'producer_python')
+                      'smpl_checkpoint', 'camera_config', 'run_root', 'producer_python', 'smpl_topology')
 
 
 def stage_live_cache(source, cache, fit, placement):
@@ -57,8 +57,6 @@ def apply_local_config(parser, args):
                 setattr(args, key, (path.parent / Path(value).expanduser()).absolute())
     args.placement = args.placement or CONFIG / 'kinova_camera_placement.example.json'
     args.camera_config = args.camera_config or CAMERA_CONFIG
-    if args.cache is None:
-        parser.error(f'Set cache in {path} or pass --cache')
     if args.run_dir is None:
         state_home = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state')
         run_root = args.run_root or state_home / 'smpl-nlf/runs'
@@ -73,6 +71,8 @@ def main():
     parser.add_argument('--simulator-headless', action='store_true',
                         help='Keep the Panoramics viewer but disable simulator visualization')
     parser.add_argument('--max-frames', type=int, help='Stop after this many processed frames')
+    parser.add_argument('--init-mode', choices=('so3', 'legacy'), default='so3',
+                        help='Camera initialization method (default: so3)')
     parser.add_argument('--resume-initialization', type=Path,
                         help='Reuse an accepted SO(3) manifest from this camera setup')
     parser.add_argument('--placement', type=Path,
@@ -83,25 +83,37 @@ def main():
     parser.add_argument('--run-root', type=Path, help='Parent directory for automatic runs')
     parser.add_argument('--cache', type=Path)
     parser.add_argument('--fit', type=Path)
-    parser.add_argument('--packet', type=Path, help='External producer packet for simulator-only mode')
+    transport = parser.add_mutually_exclusive_group()
+    transport.add_argument('--topic', help='ROS 2 pose topic shared with the producer')
+    transport.add_argument('--packet', type=Path, help='Local replay packet for simulator-only mode')
     parser.add_argument('--panoramics-root', type=Path)
     parser.add_argument('--smpl-checkpoint', type=Path)
+    parser.add_argument('--smpl-topology', type=Path, help='Trusted local SMPL model pickle providing mesh faces')
     parser.add_argument('--camera-config', type=Path)
     parser.add_argument('--producer-python', type=Path, help='Python interpreter with PANORAMICS dependencies')
     args = parser.parse_args()
+    if args.init_mode == 'legacy' and args.resume_initialization is not None:
+        parser.error('--resume-initialization requires --init-mode so3')
     apply_local_config(parser, args)
     binary = args.prefix.resolve() / 'bin' if args.prefix else None
     simulator_path = binary / 'mc_mujoco' if binary else shutil.which('mc_mujoco')
     camera_path = binary / 'insta360_streamer' if binary else shutil.which('insta360_streamer')
     if not simulator_path or not Path(simulator_path).is_file():
         parser.error('mc_mujoco is required in --prefix/bin or PATH')
-    for path, label in [(args.cache / 'human.xml', 'cache MJCF'),
-                        (args.cache / 'smplh_cache.bin', 'cache binary')]:
-        if not path.is_file():
-            parser.error(f'Missing {label}: {path}')
+    if args.packet is None:
+        prefix = args.prefix.resolve() if args.prefix else Path(simulator_path).resolve().parent.parent
+        plugin_patterns = ('lib*/mc_plugins*/SMPLNLF.so', 'lib*/*/mc_plugins*/SMPLNLF.so')
+        if not any(path.is_file() for pattern in plugin_patterns for path in prefix.glob(pattern)):
+            parser.error(f'SMPLNLF plugin is missing from {prefix}. Use the launcher from the ROS live build.')
+    if args.simulator_only and args.cache is None:
+        parser.error('--simulator-only requires --cache')
+    if args.cache:
+        for name in ('human.xml', 'smplh_cache.bin'):
+            if not (args.cache / name).is_file():
+                parser.error(f'Missing live cache file: {args.cache / name}')
     if args.simulator_only:
-        if not args.packet or not args.packet.is_file():
-            parser.error('--simulator-only requires an existing --packet')
+        if args.packet and not args.packet.is_file():
+            parser.error('--packet must be an existing file')
         if not (args.cache / 'live_identity.txt').is_file():
             parser.error('--simulator-only requires the producer cache with live_identity.txt')
     else:
@@ -109,8 +121,13 @@ def main():
             parser.error('--packet is for --simulator-only')
         if not camera_path or not Path(camera_path).is_file():
             parser.error('insta360_streamer is required in --prefix/bin or PATH')
-        if not args.fit or not args.panoramics_root:
-            parser.error('Set fit and panoramics_root in the live config or pass --fit and --panoramics-root')
+        if not args.panoramics_root:
+            parser.error('Set panoramics_root in the live config or pass --panoramics-root')
+        if bool(args.fit) != bool(args.cache):
+            parser.error('Provide both --fit and --cache for a custom body')
+        generic = args.fit is None
+        if generic and (args.smpl_topology is None or not args.smpl_topology.is_file()):
+            parser.error('Provide --smpl-topology with a trusted local SMPL topology for the generic body')
         root = args.panoramics_root.resolve()
         checkpoint = args.smpl_checkpoint or root / 'models/pano2kinematics/nlf/nlf_l_multi_0.3.2.torchscript'
         import yaml
@@ -119,9 +136,11 @@ def main():
         if not camera_config.is_file():
             parser.error(f'Missing camera profile: {camera_config}')
         profile = yaml.safe_load(camera_config.read_text())
-        assets = [profile['pipeline_config'], profile['nlf']['weights'],
-                  profile['detection']['yolo_weights'], profile['so3']['orientation_gate_nlf_weights']]
-        for path in (args.fit / 'fit.npz', args.fit / 'metadata.json', checkpoint, args.placement,
+        assets = [profile['pipeline_config'], profile['nlf']['weights'], profile['detection']['yolo_weights']]
+        if args.init_mode == 'so3':
+            assets.append(profile['so3']['orientation_gate_nlf_weights'])
+        shape_inputs = () if generic else (args.fit / 'fit.npz', args.fit / 'metadata.json')
+        for path in (*shape_inputs, checkpoint, args.placement,
                      root / 'scripts/panoramics_launcher.py', root / 'scripts/run_panoramics.py',
                      *(root / asset for asset in assets)):
             if not path.is_file():
@@ -132,30 +151,50 @@ def main():
     if live.exists():
         parser.error(f'--run-dir must name a new directory: {live}')
     cache = args.cache.resolve() if args.simulator_only else live / 'cache'
-    packet = args.packet.resolve() if args.simulator_only else live / 'latest.bin'
     ipc_id = hashlib.sha256(os.fsencode(live)).hexdigest()[:12]
+    topic = args.topic or ('/smpl_nlf/pose' if args.simulator_only else f'/smpl_nlf/run_{ipc_id}/pose')
     ipc = Path(tempfile.gettempdir()) / f'snlf-{os.getuid()}-{ipc_id}'
     if len(os.fsencode(ipc / 'camera.sock.15')) >= 108:
         parser.error('Temporary directory path is too long for live Unix sockets')
     socket = str(ipc / 'camera.sock')
     gui_socket = ipc / 'mc_rtc'
-    env = dict(os.environ, SMPLH_CACHE=str(cache), SMPL_LIVE_PATH=str(packet),
+    env = dict(os.environ, SMPLH_CACHE=str(cache),
                SMPL_LIVE_STATUS_PATH=str(live / 'simulator-status.json'),
                SMPL_LIVE_TIMEOUT_S='5', SMPL_LIVE_HOLD_FOR_CONTROL='1', SMPLH_CONTACT_MODE='off',
-               SMPLH_ROBOT_GROUP='3', SMPLH_DISTANCE_MODE='sch_approx',
+               SMPLH_DISTANCE_DISABLE='1',
                MC_MUJOCO_GUI_PUB_URI=f'ipc://{gui_socket}_pub.ipc',
                MC_MUJOCO_GUI_REP_URI=f'ipc://{gui_socket}_rep.ipc')
-    # Larger SCH hulls reduce the number of mesh queries per control snapshot.
-    env.setdefault('SMPLH_SCH_PATCH_FACES', '256')
-    env.pop('SMPL_STATIONARY_ROBOT', None)
+    for key in ('SMPL_STATIONARY_ROBOT', 'SMPL_LIVE_PATH', 'SMPL_NLF_ROS_TOPIC'):
+        env.pop(key, None)
+    if args.packet:
+        env['SMPL_LIVE_PATH'] = str(args.packet.resolve())
+    else:
+        env['SMPL_NLF_ROS_TOPIC'] = topic
     commands = []
     if not args.simulator_only:
+        # Keep the launcher and producer on the same package across cwd and interpreter changes.
+        env['PYTHONPATH'] = os.pathsep.join(filter(None, (
+            str(RESOURCES.parent), env.get('PYTHONPATH'),
+        )))
         from .panoramics import load_launcher
         python = str(args.producer_python.expanduser().absolute()) if args.producer_python else sys.executable
         if not Path(python).is_file() or not os.access(python, os.X_OK):
             parser.error(f'Producer Python is not executable: {python}')
         if not args.dry_run and python != sys.executable:
-            os.execv(python, [python, '-B', '-m', 'smpl_nlf.run', *sys.argv[1:]])
+            os.execve(python, [python, '-B', '-P', '-m', 'smpl_nlf.run', *sys.argv[1:]], env)
+        if not args.dry_run:
+            check = subprocess.run([python, '-c', 'import rclpy; from std_msgs.msg import UInt8MultiArray'],
+                                   env=env, capture_output=True, text=True)
+            if check.returncode:
+                parser.error(f'Source ROS 2 before launching and use a compatible producer Python\n{check.stderr}')
+        if generic:
+            state = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'smpl-nlf'
+            if args.dry_run:
+                args.fit = state / '<generic-shape>' / 'fit'
+            else:
+                from .generic_body import prepare_generic_body
+
+                args.fit, args.cache = prepare_generic_body(checkpoint, args.smpl_topology, state)
         module = load_launcher(root) if not args.dry_run else None
         camera_env = module.insta_gst_env() if module else env
         producer_env = dict(env)
@@ -168,12 +207,13 @@ def main():
             if check.returncode:
                 parser.error(f'PANORAMICS preflight failed with {python}\n{check.stdout}{check.stderr}')
         commands.append(('camera', [str(camera_path), '--socket', socket], root, camera_env))
-        producer = [python, '-m', 'smpl_nlf.live', '--live-shape-fit', str(args.fit.resolve()),
+        producer = [python, '-B', '-P', '-m', 'smpl_nlf.live', '--live-shape-fit', str(args.fit.resolve()),
                     '--live-cache', str(cache), '--live-placement', str(args.placement.resolve()),
-                    '--live-packet', str(packet), '--panoramics-root', str(root),
+                    '--live-topic', topic, '--live-metrics', str(live / 'latest.producer.jsonl'),
+                    '--panoramics-root', str(root),
                     '--smpl-checkpoint', str(checkpoint.resolve()),
                     '--smpl-output', '--config', str(args.camera_config.resolve()),
-                    '--init-mode', 'so3', '--no-rtosim', '--live', '--shm-socket', socket,
+                    '--init-mode', args.init_mode, '--no-rtosim', '--live', '--shm-socket', socket,
                     '--frame-width', '2560', '--frame-height', '1280', '--device', 'cuda:0',
                     '--live-fit-device', 'cpu',
                     '--output-root', str(live / ('recording-' + time.strftime('%Y%m%d-%H%M%S')))]
@@ -191,6 +231,8 @@ def main():
     commands.append(('simulator', simulator, live, env))
     if args.dry_run:
         import shlex
+        if not args.packet:
+            print(f'ROS 2 pose topic: {topic}')
         for name, command, cwd, child_env in commands:
             print(name + ': ' + shlex.join(command))
         return 0
@@ -206,6 +248,8 @@ def main():
 
         profile = yaml.safe_load((CONFIG / 'kinova_live.yaml').read_text())
         profile.update(LogDirectory=str(live))
+        if args.packet:
+            profile.update(Plugins=[], ClearGlobalPluginPath=True)
         profile['ControllerModulePaths'] = [str(live / 'controller')]
         profile['GUIServer']['IPC'] = {'Socket': str(gui_socket)}
         (live / 'mc_rtc.yaml').write_text(yaml.safe_dump(profile))
@@ -262,7 +306,10 @@ def main():
             processes.append(process)
             print(f'{name}: PID {process.pid}; log: {live / (name + ".log")}', flush=True)
         if not args.simulator_only:
-            print('Hold a T-pose for initialization, then move naturally.', flush=True)
+            if args.init_mode == 'legacy':
+                print('Stand in view for person detection, then move naturally.', flush=True)
+            elif args.resume_initialization is None:
+                print('Hold a T-pose for initialization, then move naturally.', flush=True)
         while all(process.poll() is None for process in processes):
             time.sleep(.25)
         for (name, _, _, _), process in zip(commands, processes):
