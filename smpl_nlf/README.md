@@ -5,34 +5,114 @@ streams fitted poses to MuJoCo for Kinova SSM+PFL playback.
 
 ## Build and launch
 
-Use a Linux superbuild with ROS 2 and Kinova support. Follow the
-[root README](../README.md) for system dependencies. Supply an unpacked
-Insta360 CameraSDK and a compatible private PANORAMICS checkout, including
-its submodules, model assets, SO(3) live-viewer changes, and
-`camera/insta360/streamer.cpp`. The live preset pins the dependency commits that contain the integration.
+### 1. Prepare Ubuntu and the camera
 
-Run from the superbuild checkout with your camera, SDK, and virtual environment paths.
+These commands use Ubuntu 24.04, ROS 2 Jazzy, and the system Python 3.12.
+Follow the [superbuild bootstrap guide](../README.md#installing-the-requirements-bootstrapping)
+and [install ROS 2 Jazzy](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html).
+Install the camera build and runtime dependencies:
 
 ```sh
-cmake --preset panoramics-live \
-  -DPANORAMICS_ROOT="$PANORAMICS_ROOT" \
-  -DINSTA360_SDK_ROOT="$INSTA360_SDK_ROOT"
-cmake --build --preset panoramics-live
-source "../install-panoramics/setup_mc_rtc.sh"
-python3 -m venv "$VENV"
-source "$VENV/bin/activate"
-python -m pip install -r smpl_nlf/requirements.txt
+sudo apt install python3-venv python3-gi python3-gst-1.0 \
+  gir1.2-gst-plugins-base-1.0 gstreamer1.0-tools gstreamer1.0-plugins-bad \
+  libopencv-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
 ```
 
-The live preset uses sibling `src-panoramics`, `build-panoramics`, and
-`install-panoramics` directories so the pinned live dependencies can coexist
-with the regular workspace. If you override `CMAKE_INSTALL_PREFIX`, source the setup script from that prefix. Follow the private PANORAMICS
-setup for its live Python and GStreamer dependencies in the same environment,
-and use a PyTorch build that supports the target CUDA device. The SDK remains
-an external dependency. The streamer uses the SDK location configured at build
-time, and needs OpenCV, FFmpeg, and the GStreamer tools and shared-memory plugin.
-For Python development, install the package in the active environment with
-`python -m pip install -e .`.
+Clone the compatible private PANORAMICS branch (`feature/so3-live-viewer`
+for this setup), initialize its submodules with
+`git submodule update --init --recursive`, and install its model assets.
+Set these paths to the checkout containing `camera/insta360/streamer.cpp`
+and the unpacked Insta360 CameraSDK:
+
+```sh
+export PANORAMICS_ROOT="$HOME/PANORAMICS_PRIVATE"
+export INSTA360_SDK_ROOT="/absolute/path/to/CameraSDK"
+```
+
+If `lsusb` shows the Insta360 as `2e1a:0002` but the SDK cannot open it,
+grant camera access to the `plugdev` group. Confirm your user is in this
+group with `id -nG`. If you add the group with
+`sudo usermod -aG plugdev "$USER"`, sign out and back in.
+
+```sh
+printf '%s\n' 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2e1a", ATTR{idProduct}=="0002", GROUP="plugdev", MODE="0660"' \
+  | sudo tee /etc/udev/rules.d/70-insta360.rules
+sudo udevadm control --reload-rules
+```
+
+Unplug and reconnect the camera after installing the rule. If the camera
+still does not enumerate, check its USB mode and use a cable that supports data.
+
+### 2. Install into the normal superbuild prefix
+
+Run from the superbuild checkout. The preset installs to the sibling
+`../install` directory.
+
+```sh
+source /opt/ros/jazzy/setup.bash
+cmake --preset smpl-nlf \
+  -DPANORAMICS_ROOT="$PANORAMICS_ROOT" \
+  -DINSTA360_SDK_ROOT="$INSTA360_SDK_ROOT"
+cmake --build --preset smpl-nlf
+source ../install/setup_mc_rtc.sh
+```
+
+If the native build fails because system pip is externally managed and
+SpaceVecAlg cannot find `eigen/eigen.pxd`, install the Eigen bindings into
+the native prefix and resume the build:
+
+```sh
+PIP_TARGET="$(realpath ../install)/lib/python3.12/site-packages" PIP_NO_DEPS=1 \
+  cmake --build ../build/Eigen3ToPython --target install
+cmake --build --preset smpl-nlf
+source ../install/setup_mc_rtc.sh
+```
+
+### 3. Install the producer Python environment
+
+Create the venv with the system Python so it can use the ROS bindings and
+Ubuntu's GStreamer Python packages. If you already have a Python 3.12 venv,
+you can reuse it. If that venv was created without system packages and
+`import gi` fails, set `include-system-site-packages = true` in its
+`pyvenv.cfg`.
+
+```sh
+/usr/bin/python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+python -m pip install '.[live]'
+```
+
+The `live` extra installs the Panoramics Python dependencies, including
+the OpenCV viewer, WebRTC imports, and tracker association library.
+Use a PyTorch build that supports your GPU. Before launching, check ROS,
+CUDA, GStreamer, and the actual Panoramics runner import:
+
+```sh
+python -c 'import rclpy; from std_msgs.msg import UInt8MultiArray'
+(cd "$PANORAMICS_ROOT" && python scripts/check_python.py --live --cuda)
+PYTHONPATH="$PANORAMICS_ROOT/deps/pano2kinematics${PYTHONPATH:+:$PYTHONPATH}" \
+  python -c 'from pano2kinematics.methods.v2 import runner'
+```
+
+### 4. Launch from a desktop terminal
+
+Use an existing fixed-shape fit and its matching live playback cache, or
+generate them using the [record and replay guide](docs/REPLAY.md).
+An AMASS playback cache such as `drink/` is a separate asset.
+
+```sh
+smpl-nlf-live --panoramics-root "$PANORAMICS_ROOT" \
+  --producer-python "$VIRTUAL_ENV/bin/python" \
+  --fit "$FIT" --cache "$CACHE"
+```
+
+See [launcher configuration](#launcher-configuration) to save these paths.
+
+Add `--dry-run` to check inputs and print the commands. If the simulator
+opens without the Panoramics window, check `producer.log` in the newest run
+directory. If the camera fails before the stream is ready, check `camera.log`
+in the same directory. The default location is
+`~/.local/state/smpl-nlf/runs/`.
 
 ## Launcher configuration
 
