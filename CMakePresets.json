@@ -41,23 +41,6 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
-        },
-        {
-            "name": "panoramics-live",
-            "displayName": "PANORAMICS live integration",
-            "inherits": [
-                "relwithdebinfo-notests"
-            ],
-            "binaryDir": "${sourceDir}/../build-panoramics/superbuild",
-            "cacheVariables": {
-                "SOURCE_DESTINATION": "${sourceDir}/../src-panoramics",
-                "BUILD_DESTINATION": "${sourceDir}/../build-panoramics",
-                "CMAKE_INSTALL_PREFIX": "${sourceDir}/../install-panoramics",
-                "WITH_SMPL_NLF": "ON",
-                "WITH_ROS_SUPPORT": "ON",
-                "WITH_Kinova": "ON",
-                "WITH_SMPLH_PLAYBACK": "ON"
-            }
         }
     ],
     "buildPresets": [
@@ -93,14 +76,6 @@
             "displayName": "Release (no tests)",
             "configurePreset": "release-notests",
             "configuration": "Release",
-            "targets": [
-                "install"
-            ]
-        },
-        {
-            "name": "panoramics-live",
-            "configurePreset": "panoramics-live",
-            "configuration": "RelWithDebInfo",
             "targets": [
                 "install"
             ]

@@ -13,9 +13,9 @@ the default live preset directories.
 ```sh
 export PANORAMICS=${PANORAMICS_ROOT}
 export SUPERBUILD="$PWD"
-export PREFIX="$SUPERBUILD/../install-panoramics"
-export BUILD_ROOT="$SUPERBUILD/../build-panoramics"
-export BRIDGE="$SUPERBUILD/../src-panoramics/mc_mujoco"
+export PREFIX="$SUPERBUILD/../install"
+export BUILD_ROOT="$SUPERBUILD/../build"
+export BRIDGE="$SUPERBUILD/../src/mc_mujoco"
 export PYTHONPATH="$SUPERBUILD${PYTHONPATH:+:$PYTHONPATH}"
 export NLF_SMPL_CHECKPOINT="$PANORAMICS/models/pano2kinematics/nlf/nlf_l_multi_0.3.2.torchscript"
 export RESULT=${SUPERBUILD}/datasets/panoramics-smpl/validation
