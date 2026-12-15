@@ -146,6 +146,10 @@ it uses `$XDG_STATE_HOME/smpl-nlf/runs` or `~/.local/state/smpl-nlf/runs`.
 Use `--run-dir` to choose a specific new directory. The launcher stages a copy
 of the cache. The shipped placement is an approximate tabletop example.
 
+For an alternate camera resolution, set `erp.width` and `erp.height` in a
+camera profile and pass it with `--camera-config`. Pass a streamer built for
+those dimensions with `--camera-streamer`.
+
 Use `--dry-run` to print the commands without creating a run directory,
 `--headless` to omit both viewers, or `--max-frames 300` for a bounded run.
 For an external producer use `--simulator-only --packet "$PACKET"` and supply
