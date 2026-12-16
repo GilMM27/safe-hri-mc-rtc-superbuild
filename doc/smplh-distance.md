@@ -39,7 +39,7 @@ python -m smplh_playback.make_smoke_fixture --output /tmp/smplh-smoke-cache
 
 It is not a human surface and must not be used for distance research. Configure
 the Kinova controller and MuJoCo human object as in the
-[controller guide](../kinova_controllers/README.md) and
+[position controller guide](https://github.com/GilMM27/kinova_position_SSM_PFL_controller/tree/feat/ssmpfl-force-speed-log) and
 [playback guide](../smplh_playback/README.md) for a smoke run.
 
 ## Regions and measurements

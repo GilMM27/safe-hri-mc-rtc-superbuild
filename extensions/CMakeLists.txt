@@ -12,24 +12,6 @@ endforeach()
 include(${CMAKE_CURRENT_SOURCE_DIR}/kinova_position_SSM_PFL_controller.cmake)
 
 if(WITH_SMPL_NLF)
-  # A fresh prefix does not have the packages needed to configure these targets.
-  AddProject(smpl_nlf_kinova_controllers
-    SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../kinova_controllers"
-    CMAKE_ARGS "-DCMAKE_PREFIX_PATH=${CMAKE_INSTALL_PREFIX}"
-    DEPENDS mc_rtc mc_mujoco mc_kinova human_robot_distance_api
-    SKIP_SYMBOLIC_LINKS NO_SOURCE_MONITOR)
-else()
-  add_subdirectory(
-    ${CMAKE_CURRENT_SOURCE_DIR}/../kinova_controllers
-    ${CMAKE_CURRENT_BINARY_DIR}/kinova_controllers
-  )
-  if(WITH_SMPLH_PLAYBACK)
-    add_dependencies(KinovaHoldController mc_mujoco)
-    add_dependencies(KinovaSweepController mc_mujoco)
-  endif()
-endif()
-
-if(WITH_SMPL_NLF)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT WITH_Kinova OR NOT WITH_SMPLH_PLAYBACK)
     message(FATAL_ERROR "WITH_SMPL_NLF requires Linux, WITH_Kinova and WITH_SMPLH_PLAYBACK")
   endif()
