@@ -46,7 +46,7 @@
             "name": "smpl-nlf",
             "displayName": "Native SMPL/NLF",
             "inherits": [
-                "release-notests"
+                "relwithdebinfo-notests"
             ],
             "cacheVariables": {
                 "WITH_SMPL_NLF": "ON",
@@ -99,7 +99,7 @@
         {
             "name": "smpl-nlf",
             "configurePreset": "smpl-nlf",
-            "configuration": "Release",
+            "configuration": "RelWithDebInfo",
             "targets": [
                 "install"
             ]
