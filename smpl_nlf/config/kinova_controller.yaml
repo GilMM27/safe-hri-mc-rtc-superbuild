@@ -1,4 +1,4 @@
-# Override the installed position-damper controller profile for live simulation.
+# Example SSMPFL settings for the per-user Kinova controller configuration.
 SSMPFL:
   SeparationGeometry: mesh
   MaxSampleAgeSeconds: 0.25

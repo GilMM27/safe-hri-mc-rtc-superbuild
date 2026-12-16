@@ -134,6 +134,13 @@ and `camera_config` there. Command-line paths override YAML, and `--config FILE`
 selects another YAML file. Set `producer_python` to use a dedicated
 PANORAMICS interpreter while keeping the launcher in your current shell.
 
+mc_rtc loads your Kinova controller settings from
+`~/.config/mc_rtc/controllers/KinovaPositionSSMPFLController.yaml`. To reproduce
+the previous live settings, apply the values from
+[the example controller YAML](config/kinova_controller.yaml) to the `SSMPFL`
+section of your user file. Installed controller defaults apply to settings
+you leave out.
+
 With the superbuild environment and Python venv active, launch from any
 directory.
 
@@ -159,7 +166,8 @@ its matching cache in YAML or via `--cache`. That cache must have the producer's
 ## Simulator and controller behavior
 
 The live profile enables the installed `KinovaPositionSSMPFLController` with
-the position-damper `ssmPfl` constraint and selects mesh separation explicitly.
+the position-damper `ssmPfl` constraint. Select mesh separation in your user
+controller YAML as shown in the example above.
 It uses the installed Kinova scene, a 10 ms control period, and disables physical human contacts. The camera build defaults to 2560×1280 at 10 Mb/s.
 
 The live mesh distance worker uses SCH with up to 256 faces per convex patch.
