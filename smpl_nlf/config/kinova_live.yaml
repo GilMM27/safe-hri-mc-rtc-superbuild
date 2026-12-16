@@ -1,0 +1,11 @@
+LoadUserConfiguration: false
+LoadUserControllerConfiguration: false
+MainRobot: Kinova
+Enabled: KinovaPositionSSMPFLController
+Timestep: 0.01
+Plugins: []
+ClearGlobalPluginPath: true
+LogPolicy: threaded
+GUIServer:
+  Enable: true
+  Timestep: 0.05

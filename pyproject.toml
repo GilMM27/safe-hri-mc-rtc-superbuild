@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smpl-nlf"
+version = "0.1.0"
+requires-python = ">=3.11"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = "smpl_nlf/requirements.txt"}
+
+[tool.setuptools.packages.find]
+include = ["smpl_nlf*", "smplh_playback"]
+exclude = ["smpl_nlf.tests*"]
+
+[tool.setuptools.package-data]
+smpl_nlf = ["config/*.yaml", "config/*.example.json"]
+"smpl_nlf.camera" = ["*.yaml", "CMakeLists.txt"]

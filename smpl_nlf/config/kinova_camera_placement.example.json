@@ -1,0 +1,6 @@
+{
+  "camera_in_kinova_base": {
+    "position_m": [0.8, 0.0, 0.15],
+    "rpy_deg": [0.0, 0.0, 0.0]
+  }
+}

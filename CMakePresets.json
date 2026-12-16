@@ -41,6 +41,25 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
+        },
+        {
+            "name": "panoramics-live",
+            "displayName": "PANORAMICS live integration",
+            "inherits": [
+                "relwithdebinfo-notests"
+            ],
+            "binaryDir": "${sourceDir}/../build-panoramics/superbuild",
+            "cacheVariables": {
+                "SOURCE_DESTINATION": "${sourceDir}/../src-panoramics",
+                "BUILD_DESTINATION": "${sourceDir}/../build-panoramics",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/../install-panoramics",
+                "WITH_SMPL_NLF": "ON",
+                "WITH_Kinova": "ON",
+                "WITH_SMPLH_PLAYBACK": "ON",
+                "MC_RTC_SUPERBUILD_OVERRIDE_mc_mujoco_GIT_TAG": "e891273eb658aa25f383213358ff70642195073c",
+                "MC_RTC_SUPERBUILD_OVERRIDE_kinova_position_SSM_PFL_controller_GIT_TAG": "385fe624077974f80451f594bccf2b5cf785a94c",
+                "MC_RTC_SUPERBUILD_OVERRIDE_mc_rtc_GIT_TAG": "083b7f151f8a937fe5f4a805e176a5f7f39a684f"
+            }
         }
     ],
     "buildPresets": [
@@ -76,6 +95,14 @@
             "displayName": "Release (no tests)",
             "configurePreset": "release-notests",
             "configuration": "Release",
+            "targets": [
+                "install"
+            ]
+        },
+        {
+            "name": "panoramics-live",
+            "configurePreset": "panoramics-live",
+            "configuration": "RelWithDebInfo",
             "targets": [
                 "install"
             ]

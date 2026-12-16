@@ -322,14 +322,44 @@ This is likely a conflict between different extensions."
         OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
       )
 
-      # if the branch does not exist, check if it is a tag
+      # If the branch does not exist, check whether HEAD is the exact detached
+      # revision requested by GIT_TAG. Do not accept a detached HEAD for an
+      # origin/* request because that request is expected to track a branch.
       if(PREVIOUS_GIT_REF STREQUAL "")
         execute_process(
           COMMAND git describe --tags --exact-match HEAD
           WORKING_DIRECTORY "${SOURCE_DIR}"
           OUTPUT_VARIABLE PREVIOUS_GIT_TAG
           OUTPUT_STRIP_TRAILING_WHITESPACE
+          ERROR_QUIET
         )
+        execute_process(
+          COMMAND git rev-parse --verify "HEAD^{commit}"
+          WORKING_DIRECTORY "${SOURCE_DIR}"
+          OUTPUT_VARIABLE PREVIOUS_GIT_COMMIT
+          OUTPUT_STRIP_TRAILING_WHITESPACE
+          RESULT_VARIABLE PREVIOUS_GIT_COMMIT_RESULT
+          ERROR_QUIET
+        )
+        if(NOT GIT_TAG MATCHES "^origin/")
+          execute_process(
+            COMMAND git rev-parse --verify "${GIT_TAG}^{commit}"
+            WORKING_DIRECTORY "${SOURCE_DIR}"
+            OUTPUT_VARIABLE REQUESTED_GIT_COMMIT
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE REQUESTED_GIT_COMMIT_RESULT
+            ERROR_QUIET
+          )
+          if(PREVIOUS_GIT_COMMIT_RESULT EQUAL 0
+             AND REQUESTED_GIT_COMMIT_RESULT EQUAL 0
+             AND PREVIOUS_GIT_COMMIT STREQUAL REQUESTED_GIT_COMMIT
+          )
+            set(PREVIOUS_GIT_TAG "${GIT_TAG}")
+          endif()
+        endif()
+        if(PREVIOUS_GIT_TAG STREQUAL "")
+          set(PREVIOUS_GIT_TAG "${PREVIOUS_GIT_COMMIT}")
+        endif()
       else()
         set(PREVIOUS_GIT_TAG origin/${PREVIOUS_GIT_REF})
       endif()

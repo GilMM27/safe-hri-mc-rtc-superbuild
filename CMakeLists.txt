@@ -133,6 +133,7 @@ if(UNIX
   include(cmake/linux-dependencies.cmake)
 endif()
 
+option(WITH_SMPL_NLF "Build the Linux SMPL/NLF live integration" OFF)
 include(mc_rtc.cmake)
 
 add_subdirectory(robots)

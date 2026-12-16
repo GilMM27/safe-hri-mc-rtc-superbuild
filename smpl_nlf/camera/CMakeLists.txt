@@ -1,0 +1,47 @@
+cmake_minimum_required(VERSION 3.16)
+project(smpl_low_latency_camera LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(PANORAMICS_ROOT "" CACHE PATH "Private PANORAMICS checkout")
+set(INSTA360_SDK_ROOT "" CACHE PATH "Unpacked Insta360 CameraSDK")
+set(STREAMER_SOURCE "" CACHE FILEPATH "Optional preconfigured streamer source")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+if(NOT STREAMER_SOURCE)
+  if(NOT IS_DIRECTORY "${PANORAMICS_ROOT}")
+    message(FATAL_ERROR "Set PANORAMICS_ROOT to a compatible private PANORAMICS checkout")
+  endif()
+  set(source "${PANORAMICS_ROOT}/camera/insta360/streamer.cpp")
+else()
+  set(source "${STREAMER_SOURCE}")
+endif()
+if(NOT EXISTS "${source}")
+  message(FATAL_ERROR "Camera streamer source is missing: ${source}")
+endif()
+set(generated "${CMAKE_CURRENT_BINARY_DIR}/streamer.cpp")
+set(variant_args)
+if(NOT STREAMER_SOURCE)
+  set(variant_args --profile 2560 1280 10)
+endif()
+add_custom_command(OUTPUT "${generated}"
+  COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/variant.py"
+          "${source}" "${generated}" ${variant_args}
+  DEPENDS "${source}" variant.py VERBATIM)
+
+find_package(OpenCV REQUIRED COMPONENTS core imgproc)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavutil libswscale)
+find_package(Threads REQUIRED)
+if(NOT EXISTS "${INSTA360_SDK_ROOT}/include/camera/camera.h" OR
+   NOT EXISTS "${INSTA360_SDK_ROOT}/lib/libCameraSDK.so")
+  message(FATAL_ERROR "Set INSTA360_SDK_ROOT to an unpacked CameraSDK with include/ and lib/libCameraSDK.so")
+endif()
+
+add_executable(insta360_streamer "${CMAKE_CURRENT_BINARY_DIR}/streamer.cpp")
+target_include_directories(insta360_streamer PRIVATE "${INSTA360_SDK_ROOT}/include" ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(insta360_streamer PRIVATE "${INSTA360_SDK_ROOT}/lib/libCameraSDK.so" ${OpenCV_LIBS} PkgConfig::FFMPEG Threads::Threads)
+set_target_properties(insta360_streamer PROPERTIES BUILD_RPATH "${INSTA360_SDK_ROOT}/lib" INSTALL_RPATH "${INSTA360_SDK_ROOT}/lib")
+enable_testing()
+add_test(NAME insta360_projection COMMAND insta360_streamer --self-test)
+
+install(TARGETS insta360_streamer RUNTIME DESTINATION bin COMPONENT SMPLNLF)

@@ -36,6 +36,13 @@ if("${OPERATION}" STREQUAL "init")
       FATAL_ERROR "Failed to add submodule '${TARGET_FOLDER}' from '${GIT_REPOSITORY}'."
     )
   endif()
+  if(GIT_TAG_IS_TAG)
+    execute_process(
+      COMMAND git checkout "${GIT_TAG}"
+      WORKING_DIRECTORY "${SOURCE_DESTINATION}/${TARGET_FOLDER}"
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+  endif()
 elseif("${OPERATION}" STREQUAL "update")
   # The "update" operation attemps to change to the new branch/tag specified for this project. It does its best to ensure that the local branch is in a clean state before switching to the new branch/tag and that no data is lost in the process.
 
