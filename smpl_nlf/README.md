@@ -138,6 +138,11 @@ also set `smpl_checkpoint` and `camera_config` there. Command-line paths overrid
 selects another YAML file. Set `producer_python` to use a dedicated
 PANORAMICS interpreter while keeping the launcher in your current shell.
 
+mc_rtc loads your Kinova controller settings from
+`~/.config/mc_rtc/controllers/KinovaPositionSSMPFLController.yaml`. To enable native live separation, merge the `SSMPFL` and `robots` sections from
+[the example controller YAML](config/kinova_controller.yaml) into your user file. Installed controller defaults apply to settings
+you leave out.
+
 With the superbuild environment and Python venv active, launch from any
 directory.
 
@@ -167,15 +172,16 @@ its matching cache in YAML or via `--cache`. That cache must have the producer's
 ## Simulator and controller behavior
 
 The live profile enables the installed `KinovaPositionSSMPFLController` with
-the hard `ssmPfl` velocity damper. It measures separation between the passive
-human’s 14 SMPL capsules and the Kinova module’s collision convexes using SCH.
+the position-level `ssmPfl` constraint. With the example user configuration,
+it measures separation between the passive human’s 14 SMPL capsules and the
+Kinova module’s collision convexes using SCH.
 It uses the installed Kinova scene, a 10 ms control period, and disables physical human contacts. The camera build defaults to 2560×1280 at 10 Mb/s.
 
 The controller measures 98 region/link pairs on each tick and logs the query
 duration as `SSMPFL_convex_query_seconds`. During a tracking gap the controller
 keeps evaluating distances from the current Kinova state to the last accepted
 human pose. It uses zero human velocity when no tracked velocity is available.
-`SSMPFL.MaxSampleAgeSeconds` (5 s in the live profile) is measured from the
+`SSMPFL.MaxSampleAgeSeconds` (5 s in the example user configuration) is measured from the
 last valid pose. Before the first pose and after the last pose expires, Kinova
 runs with its usual robot constraints and no human SSM+PFL rows. The human rows
 reactivate when a valid pose arrives. The controller holds its last command

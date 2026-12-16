@@ -1,5 +1,4 @@
 LoadUserConfiguration: false
-LoadUserControllerConfiguration: false
 MainRobot: Kinova
 Enabled: KinovaPositionSSMPFLController
 Timestep: 0.01

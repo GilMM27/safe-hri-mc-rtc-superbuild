@@ -245,14 +245,9 @@ def main():
 
         profile = yaml.safe_load((CONFIG / 'kinova_live.yaml').read_text())
         profile.update(LogDirectory=str(live))
-        profile['ControllerModulePaths'] = [str(live / 'controller')]
         profile['GUIServer']['IPC'] = {'Socket': str(gui_socket)}
         (live / 'mc_rtc.yaml').write_text(yaml.safe_dump(profile))
         shutil.copyfile(CONFIG / 'mujoco_live.yaml', live / 'mc_mujoco.yaml')
-        config_dir = live / 'controller/etc'
-        config_dir.mkdir(parents=True)
-        shutil.copyfile(CONFIG / 'kinova_controller.yaml',
-                        config_dir / 'KinovaPositionSSMPFLController.yaml')
         if not args.simulator_only:
             stage_live_cache(args.cache, cache, args.fit, args.placement)
         for name, command, cwd, child_env in commands:
