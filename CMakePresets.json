@@ -52,9 +52,6 @@
                 "WITH_SMPL_NLF": "ON",
                 "WITH_Kinova": "ON",
                 "WITH_SMPLH_PLAYBACK": "ON",
-                "MC_RTC_SUPERBUILD_OVERRIDE_mc_mujoco_GIT_TAG": "e891273eb658aa25f383213358ff70642195073c",
-                "MC_RTC_SUPERBUILD_OVERRIDE_kinova_position_SSM_PFL_controller_GIT_TAG": "385fe624077974f80451f594bccf2b5cf785a94c",
-                "MC_RTC_SUPERBUILD_OVERRIDE_mc_rtc_GIT_TAG": "a8da54675b2ad1c2cba6d610146a48578072a8da",
                 "WITH_ROS_SUPPORT": "ON"
             }
         }
