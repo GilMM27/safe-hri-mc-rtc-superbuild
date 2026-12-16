@@ -8,14 +8,14 @@ below to generate the fixed-shape fit and playback cache consumed by the launche
 Run from the superbuild checkout with the virtual environment from the live
 guide active. Set `PANORAMICS_ROOT`, `SMPL_TOPOLOGY`, and `VENV` to your local
 checkout, licensed model, and virtual environment. The paths below assume
-the default live preset directories.
+the normal superbuild directories.
 
 ```sh
 export PANORAMICS=${PANORAMICS_ROOT}
 export SUPERBUILD="$PWD"
-export PREFIX="$SUPERBUILD/../install-panoramics"
-export BUILD_ROOT="$SUPERBUILD/../build-panoramics"
-export BRIDGE="$SUPERBUILD/../src-panoramics/mc_mujoco"
+export PREFIX="$SUPERBUILD/../install"
+export BUILD_ROOT="$SUPERBUILD/../build"
+export BRIDGE="$SUPERBUILD/../src/mc_mujoco"
 export PYTHONPATH="$SUPERBUILD${PYTHONPATH:+:$PYTHONPATH}"
 export NLF_SMPL_CHECKPOINT="$PANORAMICS/models/pano2kinematics/nlf/nlf_l_multi_0.3.2.torchscript"
 export RESULT=${SUPERBUILD}/datasets/panoramics-smpl/validation

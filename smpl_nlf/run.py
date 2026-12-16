@@ -99,12 +99,15 @@ def main():
     parser.add_argument('--panoramics-root', type=Path)
     parser.add_argument('--smpl-checkpoint', type=Path)
     parser.add_argument('--camera-config', type=Path)
+    parser.add_argument('--camera-streamer', type=Path, help='Streamer built for the camera profile resolution')
     parser.add_argument('--producer-python', type=Path, help='Python interpreter with PANORAMICS dependencies')
     args = parser.parse_args()
     apply_local_config(parser, args)
     binary = args.prefix.resolve() / 'bin' if args.prefix else None
     simulator_path = binary / 'mc_mujoco' if binary else shutil.which('mc_mujoco')
     camera_path = binary / 'insta360_streamer' if binary else shutil.which('insta360_streamer')
+    if args.camera_streamer is not None:
+        camera_path = args.camera_streamer.resolve()
     if not simulator_path or not Path(simulator_path).is_file():
         parser.error('mc_mujoco is required in --prefix/bin or PATH')
     for path, label in [(args.cache / 'human.xml', 'cache MJCF'),
@@ -131,6 +134,12 @@ def main():
         if not camera_config.is_file():
             parser.error(f'Missing camera profile: {camera_config}')
         profile = yaml.safe_load(camera_config.read_text())
+        erp = profile.get('erp') or {}
+        width, height = erp.get('width'), erp.get('height')
+        if any(type(size) is not int or size <= 0 for size in (width, height)):
+            parser.error('Camera profile must define positive integer erp.width and erp.height')
+        if (width, height) != (2560, 1280) and args.camera_streamer is None:
+            parser.error('Pass --camera-streamer built for the requested camera profile resolution')
         assets = [profile['pipeline_config'], profile['nlf']['weights'],
                   profile['detection']['yolo_weights'], profile['so3']['orientation_gate_nlf_weights']]
         for path in (args.fit / 'fit.npz', args.fit / 'metadata.json', checkpoint, args.placement,
@@ -184,7 +193,7 @@ def main():
                     '--smpl-checkpoint', str(checkpoint.resolve()),
                     '--smpl-output', '--config', str(args.camera_config.resolve()),
                     '--init-mode', 'so3', '--no-rtosim', '--live', '--shm-socket', socket,
-                    '--frame-width', '2560', '--frame-height', '1280', '--device', 'cuda:0',
+                    '--frame-width', str(width), '--frame-height', str(height), '--device', 'cuda:0',
                     '--live-fit-device', 'cpu',
                     '--output-root', str(live / ('recording-' + time.strftime('%Y%m%d-%H%M%S')))]
         if args.live_max_fit_residual_m is not None:
