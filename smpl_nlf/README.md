@@ -173,12 +173,12 @@ its matching cache in YAML or via `--cache`. That cache must have the producer's
 
 The live profile enables the installed `KinovaPositionSSMPFLController` with
 the position-level `ssmPfl` constraint. With the example user configuration,
-it measures separation between the passive human’s 14 SMPL capsules and the
-Kinova module’s collision convexes using SCH.
+the constraint measures separation between the passive human’s 14 SMPL
+capsules and the Kinova module’s collision convexes using SCH.
 It uses the installed Kinova scene, a 10 ms control period, and disables physical human contacts. The camera build defaults to 2560×1280 at 10 Mb/s.
 
-The controller measures 98 region/link pairs on each tick and logs the query
-duration as `SSMPFL_convex_query_seconds`. During a tracking gap the controller
+The constraint measures 98 region/link pairs on each tick. The controller logs
+the query duration as `SSMPFL_convex_query_seconds`. During a tracking gap the controller
 keeps evaluating distances from the current Kinova state to the last accepted
 human pose. It uses zero human velocity when no tracked velocity is available.
 `SSMPFL.MaxSampleAgeSeconds` (5 s in the example user configuration) is measured from the
