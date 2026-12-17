@@ -5,8 +5,13 @@ DENSE_KEYS = ('smpl_vertices_camera_m', 'smpl_vertices_uncertainty',
               'smpl_joints_camera_m', 'smpl_joints_uncertainty')
 
 
-def dense_runtime(base, regressor):
+def dense_runtime(base, regressor, input_value_range=None):
     class DenseSMPLRuntime(base):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            if input_value_range is not None:
+                self.input_value_range = input_value_range
+
         def additional_canonical_points(self, canonical_root):
             groups = super().additional_canonical_points(canonical_root)
             if len(groups) != 1:

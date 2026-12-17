@@ -36,16 +36,21 @@ def main():
                           uncertainty_unit='nlf_score', coordinate_frame='physical_camera_C0_y_down',
                           query_order=['tracking_markers','tracking_support','smpl_vertices','smpl_joints'])
         provenance['joint_regressor_sha256']=hashlib.sha256(regressor.tobytes()).hexdigest()
+        input_value_range = None
         if '--config' in rest:
             import yaml
             configuration=yaml.safe_load(Path(rest[rest.index('--config')+1]).read_text())
-            weights=Path(configuration['nlf']['weights'])
+            nlf_config = configuration['nlf']
+            input_value_range = nlf_config.get('input_value_range')
+            if input_value_range not in (None, '0_1', '0_255'):
+                p.error('nlf.input_value_range must be "0_1" or "0_255"')
+            weights=Path(nlf_config['weights'])
             provenance['inference_checkpoint_sha256']=sha256(weights if weights.is_absolute() else root/weights)
         del fitter, model
         from pano2kinematics.methods.v2 import panoramics_runtime
         from analyses.so3_orientation import so3_adapter
         options = panoramics_runtime._RUNTIME_OPTIONS
-        options['runtime_class'] = dense_runtime(options['runtime_class'],regressor)
+        options['runtime_class'] = dense_runtime(options['runtime_class'], regressor, input_value_range)
         options['prediction_output_keys'] = (*options['prediction_output_keys'],*DENSE_KEYS)
         options['coordinate_contract'] = dict(options['coordinate_contract'],smpl_output=provenance)
         so3_adapter.POINT_KEYS += ('smpl_vertices_camera_m','smpl_joints_camera_m')
