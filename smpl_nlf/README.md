@@ -96,14 +96,15 @@ PYTHONPATH="$PANORAMICS_ROOT/deps/pano2kinematics${PYTHONPATH:+:$PYTHONPATH}" \
 
 ### 4. Launch from a desktop terminal
 
-Use an existing fixed-shape fit and its matching live playback cache, or
-generate them using the [record and replay guide](docs/REPLAY.md).
+Pass a trusted neutral SMPL topology pickle with `--smpl-topology` to
+generate a generic body. To use a custom body, pass both `--fit` and `--cache`
+from the [record and replay guide](docs/REPLAY.md).
 An AMASS playback cache such as `drink/` is a separate asset.
 
 ```sh
 smpl-nlf-live --panoramics-root "$PANORAMICS_ROOT" \
   --producer-python "$VIRTUAL_ENV/bin/python" \
-  --fit "$FIT" --cache "$CACHE"
+  --smpl-topology "$HOME/models/smpl/neutral.pkl"
 ```
 
 See [launcher configuration](#launcher-configuration) to save these paths.
@@ -121,24 +122,25 @@ Save your reusable paths in `~/.config/smpl-nlf/live.yaml` (or
 
 ```yaml
 panoramics_root: ~/work/PANORAMICS_PRIVATE
-fit: ~/work/superbuild/datasets/panoramics-smpl/validation/camera-fit
-cache: ~/work/superbuild/datasets/panoramics-smpl/live/cache
+smpl_topology: ~/models/smpl/neutral.pkl
 # producer_python: ~/.venvs/panoramics-smpl-live/bin/python
 # placement: ~/calibration/kinova-camera.json
 # run_root: ~/work/smpl-nlf-runs
 ```
 
-Use your existing fixed-shape fit and matching playback cache. Relative paths
-in YAML are relative to the config file. You can also set `smpl_checkpoint`
-and `camera_config` there. Command-line paths override YAML, and `--config FILE`
+By default, the launcher prepares a generic body with zero shape coefficients.
+Supply a trusted local SMPL topology pickle whose vertex order matches the
+checkpoint. The launcher generates a one-frame cache under
+`$XDG_CACHE_HOME/smpl-nlf` (default `~/.cache/smpl-nlf`) and reuses it for
+the same checkpoint and topology. For a custom body, set both `fit` and
+`cache`. Relative paths in YAML are relative to the config file. You can
+also set `smpl_checkpoint` and `camera_config` there. Command-line paths override YAML, and `--config FILE`
 selects another YAML file. Set `producer_python` to use a dedicated
 PANORAMICS interpreter while keeping the launcher in your current shell.
 
 mc_rtc loads your Kinova controller settings from
-`~/.config/mc_rtc/controllers/KinovaPositionSSMPFLController.yaml`. To reproduce
-the previous live settings, apply the values from
-[the example controller YAML](config/kinova_controller.yaml) to the `SSMPFL`
-section of your user file. Installed controller defaults apply to settings
+`~/.config/mc_rtc/controllers/KinovaPositionSSMPFLController.yaml`. To enable native live separation, merge the `SSMPFL` and `robots` sections from
+[the example controller YAML](config/kinova_controller.yaml) into your user file. Installed controller defaults apply to settings
 you leave out.
 
 With the superbuild environment and Python venv active, launch from any
@@ -147,6 +149,10 @@ directory.
 ```sh
 smpl-nlf-live
 ```
+
+To use legacy YOLO person detection without the SO(3) T-pose step, run
+`smpl-nlf-live --init-mode legacy`. The camera orientation comes from the
+configured placement. SO(3) remains the default.
 
 The launcher creates a new timestamped directory below `run_root`. By default
 it uses `$XDG_STATE_HOME/smpl-nlf/runs` or `~/.local/state/smpl-nlf/runs`.
@@ -166,29 +172,22 @@ its matching cache in YAML or via `--cache`. That cache must have the producer's
 ## Simulator and controller behavior
 
 The live profile enables the installed `KinovaPositionSSMPFLController` with
-the position-damper `ssmPfl` constraint. Select mesh separation in your user
-controller YAML as shown in the example above.
+the position-level `ssmPfl` constraint. With the example user configuration,
+the constraint measures separation between the passive human’s 14 SMPL
+capsules and the Kinova module’s collision convexes using SCH.
 It uses the installed Kinova scene, a 10 ms control period, and disables physical human contacts. The camera build defaults to 2560×1280 at 10 Mb/s.
 
-The live mesh distance worker uses SCH with up to 256 faces per convex patch.
-Larger patches can bridge more surface concavities. Set
-`SMPLH_SCH_PATCH_FACES=64` for the finer approximation used by earlier live runs.
-The controller still applies the configured sample-age and robot-witness checks.
+The constraint measures 98 region/link pairs on each tick. The controller logs
+the query duration as `SSMPFL_convex_query_seconds`. During a tracking gap the controller
+keeps evaluating distances from the current Kinova state to the last accepted
+human pose. It uses zero human velocity when no tracked velocity is available.
+`SSMPFL.MaxSampleAgeSeconds` (5 s in the example user configuration) is measured from the
+last valid pose. Before the first pose and after the last pose expires, Kinova
+runs with its usual robot constraints and no human SSM+PFL rows. The human rows
+reactivate when a valid pose arrives. The controller holds its last command
+if a tracked pair touches or overlaps or if the QP fails.
 
-The launcher sets `SMPL_LIVE_TIMEOUT_S=0.5` and
-`SMPL_LIVE_HOLD_FOR_CONTROL=0`. Invalid or expired input pauses control while
-retaining the last pose for display. Fresh valid input is needed to resume.
-The timeout is a provisional simulation default: the recorded source-to-publish
-p95 was 349 ms, and slower hosts can pause frequently. It does not account for
-camera exposure and encoding latency. Measure end-to-end latency and establish
-appropriate limits for each deployment.
-
-Fits with a weighted vertex RMS residual above 0.08 m are published as invalid.
-This threshold is a provisional quality screen informed by the recorded replay,
-not a validated bound on human position or a guarantee of detection. Calibrate
-and validate the threshold, camera placement, tracking coverage and stop behavior
-for the intended conditions. This simulation pipeline is not certified for
-hardware safety. The launcher and direct producer can set `--live-max-fit-residual-m` to
+The launcher and direct producer can set `--live-max-fit-residual-m` to
 a finite positive value appropriate to their validation.
 
 The producer keeps the latest queued observation and publishes each fitted
@@ -196,11 +195,18 @@ pose with an atomic file rename. Each packet carries session and sequence IDs,
 a source receive timestamp, validity, cache identity, 99 qpos values, and
 6,890 posed vertices. The simulator polls without blocking and checks packet
 identity, ordering, and freshness. Use the per-run producer and simulator
-status logs to inspect dropped observations, accepted pose revisions, and
-snapshot readiness.
+status logs to inspect dropped observations and accepted pose revisions.
+Use the controller log to inspect active pairs, QP results, and hold reasons.
 
 ## Further workflows
 
 - [Record a sequence, build a cache, calibrate placement, or run native replay checks](docs/REPLAY.md)
 - [Validation results and test commands](docs/VALIDATION.md)
 - [Camera latency benchmark and reproduction command](camera/BENCHMARK.md)
+
+Controllers can read the tracked skeleton through
+`realRobots().robot("human")`, including the `pelvis` frame. Read the
+`mc_rtc::Configuration` at datastore key `SMPLHTracking::human` to check
+`acquired`, `fresh`, `held`, `velocityValid`, `session`, `sequence`, and
+`age` in seconds since the last valid live pose. Tracking status distinguishes a held pose from a fresh
+measurement with zero velocity.

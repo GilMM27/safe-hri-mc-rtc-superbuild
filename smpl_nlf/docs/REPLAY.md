@@ -116,17 +116,13 @@ cmake -S "$SUPERBUILD/smpl_nlf" -B "$BUILD_ROOT/smpl-native" \
   -DMUJOCO_LIBRARY=${VENV}/lib/python3.12/site-packages/mujoco/libmujoco.so.3.5.0
 cmake --build "$BUILD_ROOT/smpl-native" -j2
 
-SMPLH_CACHE="$RESULT/new-cache" SMPLH_ROBOT_GROUP=3 SMPLH_DISTANCE_EVERY=1 \
-SMPLH_DISTANCE_MODE=fcl SMPL_VALIDATION_DISTANCES="$RESULT/new-validation/capsule-pairs.csv" \
+SMPLH_CACHE="$RESULT/new-cache" SMPL_STATIONARY_ROBOT=1 \
   "$BUILD_ROOT/smpl-native/smpl_native_smoke" "$RESULT/new-scene.xml" \
   "$RESULT/new-validation/all-frames-schedule.txt"
 ```
 
-`native_smoke` uses the actual bridge and distance worker with the installed
-Kinova MJCF. Robot state remains fixed and human contacts are disabled. It
-checks source-frame identity, finite distances, closest-point consistency,
-unavailable gaps and reset. Add `SMPL_DISTANCE_GEOMETRY=mesh` for triangle-mesh
-comparison; exact mesh queries are much slower. A schedule is plain text:
+`native_smoke` checks playback frame identity, observation gaps and reset
+with a stationary robot. A schedule is plain text:
 `elapsed_source_seconds expected_frame expected_available`, one row per sample.
 The synthetic default schedule is only for `smpl_nlf.sample` fixtures.
 

@@ -15,8 +15,8 @@ class LiveLauncherContracts(unittest.TestCase):
         with patch.dict('os.environ', {'SMPL_LIVE_HOLD_FOR_CONTROL': '1',
                                        'SMPL_LIVE_TIMEOUT_S': '10'}):
             env = live_environment(Path('/cache'), Path('/packet'), Path('/run'), Path('/gui'))
-        self.assertEqual(env['SMPL_LIVE_HOLD_FOR_CONTROL'], '0')
-        self.assertEqual(env['SMPL_LIVE_TIMEOUT_S'], '0.5')
+        self.assertEqual(env['SMPL_LIVE_HOLD_FOR_CONTROL'], '1')
+        self.assertEqual(env['SMPL_LIVE_TIMEOUT_S'], '5')
 
     def test_staged_cache_publishes_validated_identity_before_startup(self):
         with tempfile.TemporaryDirectory() as folder:
