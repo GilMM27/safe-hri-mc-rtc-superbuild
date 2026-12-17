@@ -29,50 +29,16 @@ int main(int argc, char ** argv)
       while(schedule >> time >> frame >> ready) samples.push_back({time, frame, ready != 0});
       if(samples.empty()) throw std::runtime_error("Empty replay validation schedule");
     }
-    std::ofstream pairs;
-    if(const char * path = std::getenv("SMPL_VALIDATION_DISTANCES"))
-    {
-      pairs.open(path); pairs << "time,frame,region,link,distance,hx,hy,hz,rx,ry,rz\n";
-    }
     for(const auto & sample : samples)
     {
       const double time = sample.time;
       data->time = time;
       bridge.update(model, data);
-      // Wait for this frame's asynchronous query while keeping the robot fixed.
-      for(int wait = 0; wait < 12000; ++wait)
-      {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        if(bridge.snapshot().ready && bridge.snapshot().motion_frame == static_cast<uint32_t>(sample.frame)) break;
-        if(!sample.ready) break;
-      }
-      const auto snapshot = bridge.snapshot();
-      std::cout << time << ',' << snapshot.ready << ',' << snapshot.motion_frame << ','
-                << snapshot.regions.size() << ',' << snapshot.worker_duration_seconds;
-      double minimum = std::numeric_limits<double>::infinity();
-      for(const auto & region : snapshot.regions)
-      {
-        if(!std::isfinite(region.distance)) throw std::runtime_error("Nonfinite distance");
-        minimum = std::min(minimum, region.distance);
-        if(snapshot.ready && region.closest_points_valid && !region.intersecting)
-        {
-          double squared = 0;
-          for(int k = 0; k < 3; ++k) squared += std::pow(region.human_point[k]-region.robot_point[k],2);
-          if(std::abs(std::sqrt(squared)-region.distance) > 1e-5)
-            throw std::runtime_error("Closest points and separation distance disagree");
-        }
-        if(pairs && snapshot.ready)
-        {
-          pairs << time << ',' << snapshot.motion_frame << ',' << region.region << ',' << region.link << ',' << region.distance;
-          for(double value : region.human_point) pairs << ',' << value;
-          for(double value : region.robot_point) pairs << ',' << value;
-          pairs << '\n';
-        }
-      }
-      std::cout << ',' << minimum << '\n';
-      if(!sample.ready && snapshot.ready) throw std::runtime_error("Gap distance was available");
-      if(sample.ready && !snapshot.ready) throw std::runtime_error("Available frame has no distance: " + snapshot.error);
-      if(sample.ready && snapshot.motion_frame != static_cast<uint32_t>(sample.frame)) throw std::runtime_error("Snapshot did not match the scheduled observation");
+      const bool ready = bridge.skeletonPoseAcquired() && bridge.skeletonPoseFresh();
+      std::cout << time << ',' << ready << ',' << bridge.skeletonFrame() << '\n';
+      if(sample.ready != ready) throw std::runtime_error("Playback readiness differs from the schedule");
+      if(ready && bridge.skeletonFrame() != static_cast<uint32_t>(sample.frame))
+        throw std::runtime_error("Playback frame differs from the schedule");
       for(int joint = 1; joint <= 7; ++joint)
       {
         const auto name = "kinova_joint_" + std::to_string(joint);

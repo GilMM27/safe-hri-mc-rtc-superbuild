@@ -22,7 +22,6 @@ endif()
 AptInstall(libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libglew-dev)
 
 option(WITH_SMPLH_PLAYBACK "Enable native SMPL-H cache playback in mc_mujoco (Linux)" OFF)
-include(${CMAKE_CURRENT_LIST_DIR}/human_robot_distance_api.cmake)
 if(WITH_SMPLH_PLAYBACK)
   if(NOT UNIX OR APPLE)
     message(FATAL_ERROR "The native SMPL-H bridge currently requires Linux")
@@ -33,5 +32,5 @@ AddProject(mc_mujoco
   GITHUB GilMM27/mc_mujoco
   GIT_TAG origin/main
   CMAKE_ARGS -DMUJOCO_ROOT_DIR=${MUJOCO_ROOT_DIR}
-  DEPENDS mc_rtc human_robot_distance_api
+  DEPENDS mc_rtc
 )

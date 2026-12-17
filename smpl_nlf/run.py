@@ -69,7 +69,7 @@ def live_environment(cache, packet, live, gui_socket):
     return dict(os.environ, SMPLH_CACHE=str(cache), SMPL_LIVE_PATH=str(packet),
                 SMPL_LIVE_STATUS_PATH=str(live / 'simulator-status.json'),
                 SMPL_LIVE_TIMEOUT_S='5', SMPL_LIVE_HOLD_FOR_CONTROL='1',
-                SMPLH_CONTACT_MODE='off', SMPLH_DISTANCE_DISABLE='1',
+                SMPLH_CONTACT_MODE='off',
                 MC_MUJOCO_GUI_PUB_URI=f'ipc://{gui_socket}_pub.ipc',
                 MC_MUJOCO_GUI_REP_URI=f'ipc://{gui_socket}_rep.ipc')
 
