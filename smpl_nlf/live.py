@@ -1,4 +1,4 @@
-"""Latest-observation live SMPL fitting and atomic local delivery to mc_mujoco."""
+"""Latest-observation live SMPL fitting and direct ROS 2 delivery to mc_rtc."""
 import argparse
 import hashlib
 import json
@@ -10,7 +10,7 @@ import threading
 import time
 import numpy as np
 
-from .live_packet import publish_packet
+from .live_packet import encode_packet
 
 
 DEFAULT_MAX_FIT_RESIDUAL_M = 0.08
@@ -52,23 +52,24 @@ def cache_identity(fit,cache):
     return digest,beta,metadata
 
 
-def write_packet(path,identity,session,sequence,source_time,received_at,valid,qpos=None,vertices=None):
+def publish_pose(publisher,identity,session,sequence,source_time,received_at,valid,qpos=None,vertices=None):
     if len(identity)!=64:raise ValueError('Expected a SHA256 cache identity')
     if not np.isfinite([source_time,received_at]).all() or received_at<=0:raise ValueError('Invalid source timestamps')
     qpos=np.zeros(99,np.float32) if qpos is None else np.asarray(qpos,dtype='<f4')
     vertices=np.zeros((6890,3),np.float32) if vertices is None else np.asarray(vertices,dtype='<f4')
     if qpos.shape!=(99,) or vertices.shape!=(6890,3):raise ValueError('Invalid live geometry dimensions')
     if valid and (not np.isfinite(qpos).all() or not np.isfinite(vertices).all()):raise ValueError('Nonfinite live geometry')
-    publish_packet(path, identity, session, sequence, source_time, received_at, valid,
-                   qpos.tobytes(), vertices.tobytes())
+    publisher.publish(encode_packet(identity, session, sequence, source_time, received_at, valid,
+                                    qpos.tobytes(), vertices.tobytes()))
 
 
 class LiveFitter:
     """One fitting worker; producer replaces queued observations instead of accumulating lag."""
-    def __init__(self,checkpoint,fit,cache,placement,packet,device='cuda:0',
+    def __init__(self,checkpoint,fit,cache,placement,topic,metrics,device='cuda:0',
                  max_fit_residual_m=DEFAULT_MAX_FIT_RESIDUAL_M):
         from .embedded import embedded_fitter
         from .placement import resolve_placement
+        from .ros_pose import PosePublisher
 
         validate_fit_residual(0.0,max_fit_residual_m)
         self.max_fit_residual_m=max_fit_residual_m
@@ -76,15 +77,19 @@ class LiveFitter:
         self.model,self.fitter=embedded_fitter(checkpoint,device)
         if self.model.provenance['template_sha256']!=self.metadata['model']['template_sha256']:
             raise ValueError('Live fitting model and fixed-shape template differ')
-        self.device=device;self.packet=Path(packet);self.session=secrets.randbits(63)
+        self.device=device;self.session=secrets.randbits(63)
         self.rotation,self.shift,self.target=resolve_placement(placement)
         self.condition=threading.Condition();self.pending=None;self.stopping=False
         self.dropped=0;self.completed=0;self.thread=threading.Thread(target=self.run,name='smpl-live-fitter')
-        self.packet.parent.mkdir(parents=True,exist_ok=True)
-        self.sequence=0;self.metrics=self.packet.with_suffix('.producer.jsonl')
+        self.sequence=0;self.metrics=Path(metrics)
+        self.metrics.parent.mkdir(parents=True,exist_ok=True)
+        self.transport_error=None
+        self.publisher=PosePublisher(topic)
         self.thread.start()
 
     def submit(self,prediction,rotation,source_time,received_at):
+        if self.transport_error is not None:
+            raise RuntimeError("SMPL ROS publisher failed") from self.transport_error
         self.sequence+=1
         fields=None
         if prediction is not None:
@@ -131,20 +136,27 @@ class LiveFitter:
                     if fields is not None:qpos,vertices,residual=self.fit(fields);valid=True
                 except Exception as exc:error=f'{type(exc).__name__}: {exc}'
                 try:
-                    write_packet(self.packet,self.identity,self.session,sequence,source_time,received_at,valid,qpos,vertices)
-                except OSError as exc:error=f'Transport: {exc}';valid=False
+                    publish_pose(self.publisher,self.identity,self.session,sequence,source_time,received_at,valid,qpos,vertices)
+                except Exception as exc:
+                    self.transport_error=exc
+                    error=f'Transport: {exc}';valid=False
                 self.completed+=1
                 row=dict(sequence=sequence,source_time_s=source_time,source_received_monotonic_s=received_at,
                          published_monotonic_s=time.monotonic(),valid=valid,error=error,residual_m=residual,
                          fit_s=time.monotonic()-start,source_age_s=time.monotonic()-received_at,dropped=self.dropped,
                          root_position_m=qpos[:3].tolist() if valid else None)
                 log.write(json.dumps(row)+'\n')
+                if self.transport_error is not None:
+                    break
                 if self.completed==1 or self.completed%50==0:
                     print(f"[SMPL LIVE] sequence={sequence} valid={valid} age={row['source_age_s']:.3f}s residual={residual} dropped={self.dropped}",flush=True)
 
     def close(self):
         with self.condition:self.stopping=True;self.condition.notify()
-        self.thread.join(timeout=10)
+        self.thread.join()
+        self.publisher.close()
+        if self.transport_error is not None:
+            raise RuntimeError("SMPL ROS publisher failed") from self.transport_error
 
 
 def recovery_tracker(base):
@@ -307,7 +319,8 @@ def main():
     from .placement import load_placement
 
     p=argparse.ArgumentParser(add_help=False,allow_abbrev=False)
-    for name in ('shape-fit','cache','placement','packet'):p.add_argument('--live-'+name,type=Path,required=True)
+    for name in ('shape-fit','cache','placement','metrics'):p.add_argument('--live-'+name,type=Path,required=True)
+    p.add_argument('--live-topic',required=True)
     p.add_argument('--panoramics-root',type=Path,required=True);p.add_argument('--smpl-checkpoint',type=Path,required=True)
     p.add_argument('--device',default='cuda:0')
     p.add_argument('--live-fit-device',default='cpu')
@@ -319,12 +332,13 @@ def main():
     root=args.panoramics_root.resolve();use_checkout(root)
     torch.set_num_threads(2)
     live=LiveFitter(args.smpl_checkpoint,args.live_shape_fit,args.live_cache,load_placement(args.live_placement),
-                    args.live_packet,args.live_fit_device,args.live_max_fit_residual_m)
-    install_runner(live)
-    if args.live_resume_initialization is not None:install_resumed_orientation(args.live_resume_initialization)
-    from . import record
-    sys.argv=[sys.argv[0],'--panoramics-root',str(root),'--smpl-checkpoint',str(args.smpl_checkpoint),'--device',args.device,*rest]
-    try:return record.main()
+                    args.live_topic,args.live_metrics,args.live_fit_device,args.live_max_fit_residual_m)
+    try:
+        install_runner(live)
+        if args.live_resume_initialization is not None:install_resumed_orientation(args.live_resume_initialization)
+        from . import record
+        sys.argv=[sys.argv[0],'--panoramics-root',str(root),'--smpl-checkpoint',str(args.smpl_checkpoint),'--device',args.device,*rest]
+        return record.main()
     finally:live.close()
 
 if __name__=='__main__':raise SystemExit(main())

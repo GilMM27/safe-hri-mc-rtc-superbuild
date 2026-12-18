@@ -65,9 +65,9 @@ def apply_local_config(parser, args):
         args.run_dir = run_root / f'{time.strftime("%Y%m%d-%H%M%S")}-{uuid4().hex[:12]}'
 
 
-def live_environment(cache, packet, live, gui_socket):
+def live_environment(cache, topic, live, gui_socket):
     """Configure freshness and control policy explicitly, independent of the shell."""
-    return dict(os.environ, SMPLH_CACHE=str(cache), SMPL_LIVE_PATH=str(packet),
+    return dict(os.environ, SMPLH_CACHE=str(cache), SMPL_NLF_ROS_TOPIC=topic,
                 SMPL_LIVE_STATUS_PATH=str(live / 'simulator-status.json'),
                 SMPL_LIVE_TIMEOUT_S='5', SMPL_LIVE_HOLD_FOR_CONTROL='1',
                 SMPLH_CONTACT_MODE='off',
@@ -96,7 +96,7 @@ def main():
     parser.add_argument('--cache', type=Path)
     parser.add_argument('--fit', type=Path)
     parser.add_argument('--live-max-fit-residual-m', type=float, help='Maximum accepted weighted vertex RMS in meters')
-    parser.add_argument('--packet', type=Path, help='External producer packet for simulator-only mode')
+    parser.add_argument('--topic', help='ROS 2 pose topic (required with --simulator-only)')
     parser.add_argument('--panoramics-root', type=Path)
     parser.add_argument('--smpl-checkpoint', type=Path)
     parser.add_argument('--smpl-topology', type=Path, help='Trusted local SMPL model pickle providing mesh faces')
@@ -121,13 +121,11 @@ def main():
             if not (args.cache / name).is_file():
                 parser.error(f'Missing live cache file: {args.cache / name}')
     if args.simulator_only:
-        if not args.packet or not args.packet.is_file():
-            parser.error('--simulator-only requires an existing --packet')
+        if not args.topic:
+            parser.error('--simulator-only requires --topic')
         if not (args.cache / 'live_identity.txt').is_file():
             parser.error('--simulator-only requires the producer cache with live_identity.txt')
     else:
-        if args.packet:
-            parser.error('--packet is for --simulator-only')
         if not camera_path or not Path(camera_path).is_file():
             parser.error('insta360_streamer is required in --prefix/bin or PATH')
         if not args.panoramics_root:
@@ -169,14 +167,14 @@ def main():
     if live.exists():
         parser.error(f'--run-dir must name a new directory: {live}')
     cache = args.cache.resolve() if args.simulator_only else live / 'cache'
-    packet = args.packet.resolve() if args.simulator_only else live / 'latest.bin'
     ipc_id = hashlib.sha256(os.fsencode(live)).hexdigest()[:12]
     ipc = Path(tempfile.gettempdir()) / f'snlf-{os.getuid()}-{ipc_id}'
     if len(os.fsencode(ipc / 'camera.sock.15')) >= 108:
         parser.error('Temporary directory path is too long for live Unix sockets')
     socket = str(ipc / 'camera.sock')
     gui_socket = ipc / 'mc_rtc'
-    env = live_environment(cache, packet, live, gui_socket)
+    topic = args.topic or f'/smpl_nlf/run_{ipc_id}/pose'
+    env = live_environment(cache, topic, live, gui_socket)
     env.pop('SMPL_STATIONARY_ROBOT', None)
     commands = []
     if not args.simulator_only:
@@ -186,6 +184,11 @@ def main():
             parser.error(f'Producer Python is not executable: {python}')
         if not args.dry_run and python != sys.executable:
             os.execv(python, [python, '-B', '-m', 'smpl_nlf.run', *sys.argv[1:]])
+        if not args.dry_run:
+            check = subprocess.run([python, '-c', 'import rclpy; from std_msgs.msg import UInt8MultiArray'],
+                                   env=env, capture_output=True, text=True)
+            if check.returncode:
+                parser.error(f'Source ROS 2 and use a compatible producer Python\n{check.stderr}')
         if generic:
             state = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'smpl-nlf'
             if args.dry_run:
@@ -208,7 +211,8 @@ def main():
         commands.append(('camera', [str(camera_path), '--socket', socket], root, camera_env))
         producer = [python, '-m', 'smpl_nlf.live', '--live-shape-fit', str(args.fit.resolve()),
                     '--live-cache', str(cache), '--live-placement', str(args.placement.resolve()),
-                    '--live-packet', str(packet), '--panoramics-root', str(root),
+                    '--live-topic', topic, '--live-metrics', str(live / 'latest.producer.jsonl'),
+                    '--panoramics-root', str(root),
                     '--smpl-checkpoint', str(checkpoint.resolve()),
                     '--smpl-output', '--config', str(args.camera_config.resolve()),
                     '--init-mode', args.init_mode, '--no-rtosim', '--live', '--shm-socket', socket,
@@ -229,6 +233,7 @@ def main():
     if args.headless or args.simulator_headless:
         simulator.extend(['--without-visualization', '--without-mc-rtc-gui'])
     commands.append(('simulator', simulator, live, env))
+    print(f'ROS 2 pose topic: {topic}', flush=True)
     if args.dry_run:
         import shlex
         for name, command, cwd, child_env in commands:

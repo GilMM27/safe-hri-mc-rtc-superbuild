@@ -1,15 +1,16 @@
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation
-from smpl_nlf.live import LiveFitter,write_packet,recovery_tracker,install_resumed_orientation,validate_fit_residual
+from smpl_nlf.live import LiveFitter,publish_pose,recovery_tracker,install_resumed_orientation,validate_fit_residual
 from .test_pipeline import CHECKPOINT, PANORAMICS_ROOT
 
 FIT = os.environ.get('SMPL_NLF_FIT')
@@ -51,15 +52,16 @@ class LiveContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             live = LiveFitter.__new__(LiveFitter)
             live.condition = threading.Condition(); live.pending = None; live.stopping = False
-            live.metrics = Path(folder) / 'metrics.jsonl'; live.packet = Path(folder) / 'latest.bin'
+            live.metrics = Path(folder) / 'metrics.jsonl'; live.publisher = Mock()
+            live.transport_error = None
             live.identity = 'a' * 64; live.session = 1; live.dropped = 0; live.completed = 0
             live.fit = lambda fields: (_ for _ in ()).throw(ValueError('Fit residual exceeds limit')) if fields == 'bad' else (np.zeros(99), np.zeros((6890, 3)), .01)
             published = []
             ready = threading.Event()
-            def capture(path, identity, session, sequence, source_time, received_at, valid, qpos, vertices):
+            def capture(publisher, identity, session, sequence, source_time, received_at, valid, qpos, vertices):
                 published.append((sequence, valid))
                 ready.set()
-            with patch('smpl_nlf.live.write_packet', side_effect=capture):
+            with patch('smpl_nlf.live.publish_pose', side_effect=capture):
                 live.thread = threading.Thread(target=live.run)
                 live.thread.start()
                 try:
@@ -186,7 +188,12 @@ class LiveContracts(unittest.TestCase):
     def test_live_fit_mesh_and_skeleton_use_same_shape_and_placement(self):
         torch.set_num_threads(2)
         with tempfile.TemporaryDirectory() as folder:
-            live=LiveFitter(CHECKPOINT,Path(FIT),Path(CACHE),dict(R_simulation_from_C0=Rotation.from_euler('x',60,degrees=True).as_matrix().tolist(),initial_torso_position_m=[1,0,1]),Path(folder)/'live.bin','cpu')
+            from smpl_nlf.ros_pose import PosePublisher
+            from uuid import uuid4
+            topic = f'/smpl_nlf/test_{uuid4().hex}/pose'
+            cache = Path(folder) / 'cache'
+            shutil.copytree(CACHE, cache)
+            live=LiveFitter(CHECKPOINT,Path(FIT),cache,dict(R_simulation_from_C0=Rotation.from_euler('x',60,degrees=True).as_matrix().tolist(),initial_torso_position_m=[1,0,1]),topic,Path(folder)/'metrics.jsonl','cpu')
             live.close()
             try:
                 model=live.model;beta=torch.tensor(live.beta[None])
@@ -201,8 +208,9 @@ class LiveContracts(unittest.TestCase):
                 with torch.inference_mode():result=model(shape_betas=beta,pose_rotvecs=torch.tensor(pose,dtype=torch.float32),trans=torch.tensor((qpos[:3]-rest_root)[None]))
                 np.testing.assert_allclose(result['vertices'][0].numpy(),vertices,atol=2e-6)
                 self.assertLess(residual,.015)
-                packet=Path(folder)/'bridge.bin'
-                env=dict(os.environ,SMPLH_CACHE=str(CACHE),SMPL_LIVE_PATH=str(packet),SMPL_LIVE_TIMEOUT_S='2',SMPL_STATIONARY_ROBOT='1')
+                publisher = PosePublisher(topic)
+                self.addCleanup(publisher.close)
+                env=dict(os.environ,SMPLH_CACHE=str(cache),SMPL_NLF_ROS_TOPIC=topic,SMPL_LIVE_TIMEOUT_S='2',SMPL_STATIONARY_ROBOT='1')
                 probe=BRIDGE
                 with subprocess.Popen([probe,SCENE],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env=env) as process:
                     def query():
@@ -214,20 +222,28 @@ class LiveContracts(unittest.TestCase):
                         if after_frame is not None:self.assertNotEqual(state['frame'],after_frame)
                         return state
                     initial=query();self.assertFalse(initial['ready']);self.assertEqual(initial['alpha'],0)
-                    write_packet(packet,live.identity,123,1,1,time.monotonic(),True,qpos,vertices)
+                    deadline=time.monotonic()+5
+                    while not publisher.publisher.get_subscription_count() and time.monotonic()<deadline:
+                        time.sleep(.02)
+                    self.assertGreater(publisher.publisher.get_subscription_count(),0)
+                    time.sleep(.2)
+                    publish_pose(publisher,live.identity,123,1,1,time.monotonic(),True,qpos,vertices)
                     state=wait_ready()
                     np.testing.assert_allclose(state['vertex0'],vertices[0],atol=2e-5)
                     np.testing.assert_allclose(np.array(state['joints']).reshape(24,3),result['joints'][0].numpy(),atol=2e-5)
-                    write_packet(packet,live.identity,123,2,2,time.monotonic(),False)
-                    invalid=query();self.assertFalse(invalid['ready']);self.assertAlmostEqual(invalid['alpha'],1,places=5);self.assertTrue(invalid['held'])
+                    publish_pose(publisher,live.identity,123,2,2,time.monotonic(),False)
+                    invalid=query()
+                    deadline=time.monotonic()+1
+                    while invalid['ready'] and time.monotonic()<deadline:invalid=query()
+                    self.assertFalse(invalid['ready']);self.assertAlmostEqual(invalid['alpha'],1,places=5);self.assertTrue(invalid['held'])
                     np.testing.assert_allclose(invalid['joints'],state['joints'],atol=1e-6)
                     moved_qpos=qpos.copy();moved_qpos[0]+=.05;moved_vertices=vertices.copy();moved_vertices[:,0]+=.05
-                    write_packet(packet,live.identity,123,3,3,time.monotonic(),True,moved_qpos,moved_vertices)
+                    publish_pose(publisher,live.identity,123,3,3,time.monotonic(),True,moved_qpos,moved_vertices)
                     recovered=wait_ready(state['frame']);self.assertNotEqual(recovered['frame'],state['frame'])
                     np.testing.assert_allclose(recovered['vertex0'],moved_vertices[0],atol=2e-5)
                     translated_qpos=moved_qpos.copy();translated_qpos[0]+=.05
                     translated_vertices=moved_vertices.copy();translated_vertices[:,0]+=.05
-                    write_packet(packet,live.identity,123,4,4,time.monotonic(),True,translated_qpos,translated_vertices)
+                    publish_pose(publisher,live.identity,123,4,4,time.monotonic(),True,translated_qpos,translated_vertices)
                     moving=wait_ready(recovered['frame'])
                     self.assertTrue(moving['velocity_valid'])
                     self.assertAlmostEqual(moving['velocity_x'],.05,places=4)

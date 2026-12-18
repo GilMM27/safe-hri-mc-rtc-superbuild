@@ -13,10 +13,12 @@ class LiveLauncherContracts(unittest.TestCase):
     def test_launcher_overrides_inherited_held_pose_policy(self):
         from unittest.mock import patch
         with patch.dict('os.environ', {'SMPL_LIVE_HOLD_FOR_CONTROL': '1',
-                                       'SMPL_LIVE_TIMEOUT_S': '10'}):
-            env = live_environment(Path('/cache'), Path('/packet'), Path('/run'), Path('/gui'))
+                                       'SMPL_LIVE_TIMEOUT_S': '10',
+                                       'SMPL_NLF_ROS_TOPIC': '/wrong/topic'}):
+            env = live_environment(Path('/cache'), '/smpl_nlf/test/pose', Path('/run'), Path('/gui'))
         self.assertEqual(env['SMPL_LIVE_HOLD_FOR_CONTROL'], '1')
         self.assertEqual(env['SMPL_LIVE_TIMEOUT_S'], '5')
+        self.assertEqual(env['SMPL_NLF_ROS_TOPIC'], '/smpl_nlf/test/pose')
 
     def test_staged_cache_publishes_validated_identity_before_startup(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -1,4 +1,5 @@
 #include "SmplhBridge.h"
+#include "PoseSubscriber.h"
 #include <chrono>
 #include <iostream>
 #include <thread>
@@ -12,6 +13,8 @@ int main(int argc,char ** argv)
   try
   {
     SmplhBridge bridge;
+    smpl_nlf::PoseSubscriber subscriber(std::getenv("SMPL_NLF_ROS_TOPIC"));
+    const auto latestPacket = subscriber.latestPacket();
     const int root=mj_name2id(model,mjOBJ_JOINT,"smplh_root");
     mju_zero(data->qpos+model->jnt_qposadr[root],7);data->qpos[model->jnt_qposadr[root]+3]=1;
     std::string command;
@@ -19,7 +22,7 @@ int main(int argc,char ** argv)
     {
       if(command=="quit") break;
       std::this_thread::sleep_for(std::chrono::milliseconds(25));
-      data->time+=command=="advance" ? .3 : .01;bridge.update(model,data);
+      data->time+=command=="advance" ? .3 : .01;bridge.update(model,data,latestPacket());
       const auto & input = bridge.liveInput();
       const auto velocity = bridge.skeletonVelocitySample();
       const int geom=mj_name2id(model,mjOBJ_GEOM,"smplh_surface");

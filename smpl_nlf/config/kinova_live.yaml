@@ -2,8 +2,8 @@ LoadUserConfiguration: false
 MainRobot: Kinova
 Enabled: KinovaPositionSSMPFLController
 Timestep: 0.01
-Plugins: []
-ClearGlobalPluginPath: true
+Plugins: [SMPLNLF]
+ClearGlobalPluginPath: false
 LogPolicy: threaded
 GUIServer:
   Enable: true

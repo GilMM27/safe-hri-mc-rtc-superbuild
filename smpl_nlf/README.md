@@ -165,7 +165,7 @@ those dimensions with `--camera-streamer`.
 
 Use `--dry-run` to print the commands without creating a run directory,
 `--headless` to omit both viewers, or `--max-frames 300` for a bounded run.
-For an external producer use `--simulator-only --packet "$PACKET"` and supply
+For an external producer use `--simulator-only --topic "$TOPIC"` and supply
 its matching cache in YAML or via `--cache`. That cache must have the producer's
 `live_identity.txt`.
 
@@ -191,9 +191,13 @@ The launcher and direct producer can set `--live-max-fit-residual-m` to
 a finite positive value appropriate to their validation.
 
 The producer keeps the latest queued observation and publishes each fitted
-pose with an atomic file rename. Each packet carries session and sequence IDs,
+pose directly on a ROS 2 topic using best-effort QoS with queue depth one.
+The launcher loads the required SMPLNLF plugin and prints the topic name.
+Use `--topic` to specify a topic for the producer and subscriber.
+Each message carries session and sequence IDs,
 a source receive timestamp, validity, cache identity, 99 qpos values, and
-6,890 posed vertices. The simulator polls without blocking and checks packet
+6,890 posed vertices. The plugin receives ROS 2 messages in the background and makes the latest
+packet available to the simulator through the mc_rtc datastore. The simulator checks packet
 identity, ordering, and freshness. Use the per-run producer and simulator
 status logs to inspect dropped observations and accepted pose revisions.
 Use the controller log to inspect active pairs, QP results, and hold reasons.

@@ -10,7 +10,7 @@ python -m unittest discover -s smpl_nlf/tests -t . -v
 python -m unittest discover -s tests -p 'test_smplh*.py' -v
 ```
 
-The native probes check the cache and packet readers, pose revision and
+The native probes check cache playback and ROS packet reception, pose revision and
 distance consistency, invalid input, session restart, expiry, and held-pose
 behavior. See the [native replay build and fixture instructions](REPLAY.md#native-replay-checks).
 
