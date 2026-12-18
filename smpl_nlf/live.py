@@ -304,6 +304,7 @@ def install_resumed_orientation(manifest_path):
 def main():
     import torch
     from .panoramics import use_checkout
+    from .placement import load_placement
 
     p=argparse.ArgumentParser(add_help=False,allow_abbrev=False)
     for name in ('shape-fit','cache','placement','packet'):p.add_argument('--live-'+name,type=Path,required=True)
@@ -317,7 +318,7 @@ def main():
     if '--live' not in rest:p.error('Live fitting requires a live camera source')
     root=args.panoramics_root.resolve();use_checkout(root)
     torch.set_num_threads(2)
-    live=LiveFitter(args.smpl_checkpoint,args.live_shape_fit,args.live_cache,json.loads(args.live_placement.read_text()),
+    live=LiveFitter(args.smpl_checkpoint,args.live_shape_fit,args.live_cache,load_placement(args.live_placement),
                     args.live_packet,args.live_fit_device,args.live_max_fit_residual_m)
     install_runner(live)
     if args.live_resume_initialization is not None:install_resumed_orientation(args.live_resume_initialization)

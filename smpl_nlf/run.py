@@ -27,6 +27,7 @@ LOCAL_PATH_OPTIONS = ('panoramics_root', 'fit', 'cache', 'placement',
 def stage_live_cache(source, cache, fit, placement):
     """Prepare and validate the private live cache before any child can open it."""
     from .live import cache_identity
+    from .placement import load_placement
     from .scene import set_camera_marker
 
     shutil.copytree(source, cache)
@@ -35,7 +36,7 @@ def stage_live_cache(source, cache, fit, placement):
         if Path(element.get('file', '')).name == 'surface.obj':
             element.set('file', 'surface.obj')
     mesh.write(cache / 'human.xml')
-    set_camera_marker(cache / 'human.xml', json.loads(placement.read_text()))
+    set_camera_marker(cache / 'human.xml', load_placement(placement))
     cache_identity(fit, cache)
 
 

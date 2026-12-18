@@ -9,6 +9,16 @@ from scipy.spatial.transform import Rotation
 BASE_FROM_LEVEL_C0 = np.array([[0., 0., 1.], [-1., 0., 0.], [0., -1., 0.]])
 
 
+def load_placement(path):
+    """Read a camera placement mapping."""
+    import yaml
+
+    configuration = yaml.safe_load(path.read_text())
+    if not isinstance(configuration, dict):
+        raise ValueError(f'Expected a camera placement mapping in {path}')
+    return configuration
+
+
 def resolve_placement(configuration):
     """Return (scene_from_C0 rotation, translation or None, pelvis target or None)."""
     if 'camera_in_kinova_base' in configuration:

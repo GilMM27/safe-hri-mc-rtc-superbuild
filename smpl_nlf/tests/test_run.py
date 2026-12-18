@@ -45,9 +45,8 @@ class LiveLauncherContracts(unittest.TestCase):
             np.savez(fit / 'fit.npz', shape_betas=np.zeros(10, np.float32),
                      rest_joints=rest, faces=faces, parents=parents)
             (fit / 'metadata.json').write_text(json.dumps({'model': {'template_sha256': 'f' * 64}}))
-            placement = root / 'placement.json'
-            placement.write_text(json.dumps({'camera_in_kinova_base': {
-                'position_m': [1, 0, 1], 'rpy_deg': [0, 0, 0]}}))
+            placement = root / 'placement.yaml'
+            placement.write_text('camera_in_kinova_base:\n  position_m: [1, 0, 1]\n  rpy_deg: [0, 0, 0]\n')
 
             stage_live_cache(source, cache, fit, placement)
 
