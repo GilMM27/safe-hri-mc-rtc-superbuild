@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 project(smpl_native_validation LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 find_package(Threads REQUIRED)
+find_package(mc_rtc REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_path(MUJOCO_INCLUDE_DIR mujoco/mujoco.h HINTS "${MUJOCO_ROOT_DIR}/include" REQUIRED)
@@ -17,8 +18,13 @@ add_executable(smpl_live_bridge_probe native/probes/live_bridge_probe.cpp)
 target_include_directories(smpl_live_bridge_probe PRIVATE ${MC_MUJOCO_SOURCE_DIR} ${MUJOCO_INCLUDE_DIR} plugin)
 target_link_libraries(smpl_live_bridge_probe PRIVATE ${MUJOCO_LIBRARY} Threads::Threads rclcpp::rclcpp ${std_msgs_TARGETS})
 
+add_executable(smpl_live_kalman_probe native/probes/live_kalman_probe.cpp)
+target_include_directories(smpl_live_kalman_probe PRIVATE ${MC_MUJOCO_SOURCE_DIR})
+target_link_libraries(smpl_live_kalman_probe PRIVATE mc_rtc::mc_rtc_utils)
+
 include(CTest)
 if(BUILD_TESTING)
+  add_test(NAME smpl_live_kalman COMMAND smpl_live_kalman_probe)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME smpl_nlf_transport
     COMMAND "${CMAKE_COMMAND}" -E env "SMPL_NLF_PROBE=$<TARGET_FILE:smpl_live_input_probe>"

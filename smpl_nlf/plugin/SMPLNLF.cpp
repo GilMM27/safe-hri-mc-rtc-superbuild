@@ -3,6 +3,7 @@
 #include <mc_control/GlobalPlugin.h>
 #include <mc_control/GlobalPluginMacros.h>
 #include <mc_mujoco/SmplLiveInput.h>
+#include <mc_mujoco/SmplLiveKalmanFilter.h>
 
 #include <cstdlib>
 #include <filesystem>
@@ -46,6 +47,8 @@ struct SMPLNLF : mc_control::GlobalPlugin
       const auto safety = controller.controller().config()("SSMPFL");
       human_ = static_cast<std::string>(safety("HumanRobot"));
       maxSampleAge_ = safety("MaxSampleAgeSeconds", 0.1);
+      kalman_.configure(controller.controller().config());
+      kalman_.addLogEntries(controller.controller().logger(), live_);
       updateHuman(controller);
     }
   }
@@ -62,7 +65,10 @@ private:
     // Invalid packets leave the last valid pose in live_.pose. Its age, rather
     // than the latest packet's validity, determines whether it is usable.
     const bool fresh = live_.havePose && age >= 0. && age <= maxSampleAge_;
-    const bool velocityValid = live_.fresh() && live_.previousPose.size() == 99 && live_.previousPeriod > 0.;
+    kalman_.update(live_);
+    const bool filtered = kalman_.enabled() && kalman_.haveEstimate();
+    const bool velocityValid = kalman_.enabled() ? kalman_.velocityValid()
+        : live_.fresh() && live_.previousPose.size() == 99 && live_.previousPeriod > 0.;
     if(live_.havePose)
     {
       auto apply = [&](mc_rbdyn::Robot & human)
@@ -75,7 +81,27 @@ private:
           std::fill(alpha.begin(), alpha.end(), 0.);
           if(i == 0) { human.q()[joint] = {q[0], q[1], q[2], q[3], live_.pose[0], live_.pose[1], live_.pose[2]}; }
           else { human.q()[joint].assign(q, q + 4); }
-          if(velocityValid)
+          if(filtered)
+          {
+            const auto & orientation = kalman_.rotation(i);
+            human.q()[joint] = {orientation.w(), orientation.x(), orientation.y(), orientation.z()};
+            if(i == 0)
+            {
+              const auto & position = kalman_.position();
+              human.q()[joint].insert(human.q()[joint].end(), {position.x(), position.y(), position.z()});
+            }
+            if(velocityValid)
+            {
+              const auto angular = kalman_.angular(i);
+              std::copy(angular.data(), angular.data()+3, alpha.begin());
+              if(i == 0)
+              {
+                const auto linear = kalman_.linear();
+                std::copy(linear.data(), linear.data()+3, alpha.begin()+3);
+              }
+            }
+          }
+          else if(velocityValid)
           {
             const float * previous = live_.previousPose.data() + 3 + 4 * i;
             const Eigen::Quaterniond a(previous[0], previous[1], previous[2], previous[3]);
@@ -118,6 +144,7 @@ private:
 
   const bool hardware_ = std::getenv("SMPL_NLF_HARDWARE") != nullptr;
   SmplLiveInput live_;
+  SmplLiveKalmanFilter kalman_;
   double maxSampleAge_ = 0.1;
   std::string human_;
   smpl_nlf::LatestPacket latest_;

@@ -174,6 +174,24 @@ configuration. Invalid packets retain the last valid pose until
 that deadline, with unavailable human velocity treated as zero. The application
 still requires physical validation of camera alignment and loop timing.
 
+Enable the optional live human Kalman estimator in the per-user controller YAML:
+
+```yaml
+SSMPFL:
+  HumanKalmanFilter:
+    Enabled: true
+    RootPositionStdM: 0.02
+    JointOrientationStdRad: 0.08
+    RootAccelerationNoiseDensity: 0.25
+    JointAngularAccelerationNoiseDensity: 4.0
+```
+
+The estimator uses a constant-velocity model with continuous white acceleration noise
+(densities in m²/s³ and rad²/s³). It filters the collision model pose and velocity at
+camera sample times. The raw live surface remains visible for comparison. Use
+simulation to assess the response delay and the effect of the noise settings on
+rapid human approaches before physical testing.
+
 To use legacy YOLO person detection without the SO(3) T-pose step, run
 `smpl-nlf-live --init-mode legacy`. The camera orientation comes from the
 configured placement. SO(3) remains the default.
