@@ -26,6 +26,16 @@ int main(int argc,char ** argv)
       const auto & input = bridge.liveInput();
       const auto velocity = bridge.skeletonVelocitySample();
       const int geom=mj_name2id(model,mjOBJ_GEOM,"smplh_surface");
+      // Reproduce an independent forward-kinematics update from a measured robot pose.
+      mj_forward(model,data);
+      bridge.restoreSurfacePose(data);
+      const int surfaceBody=model->geom_bodyid[geom];
+      for(int k=0;k<3;++k)
+        if(std::abs(data->geom_xpos[3*geom+k]-data->xpos[3*surfaceBody+k])>1e-9)
+          throw std::runtime_error("Live mesh translation changed after forward kinematics");
+      for(int k=0;k<9;++k)
+        if(std::abs(data->geom_xmat[9*geom+k]-data->xmat[9*surfaceBody+k])>1e-9)
+          throw std::runtime_error("Live mesh orientation changed after forward kinematics");
       const int vertex=model->mesh_vertadr[model->geom_dataid[geom]];
       const double vx = velocity.previous ? (velocity.current[0] - velocity.previous[0]) / velocity.period : 0;
       std::cout << "{\"held\":" << (bridge.humanPoseHeld()?"true":"false")

@@ -150,6 +150,30 @@ directory.
 smpl-nlf-live
 ```
 
+For the physical Kinova, stop any existing `mc_kortex` or MuJoCo session,
+verify the camera placement relative to the physical robot base, and start
+with the arm stationary and its workspace clear. Use:
+
+```sh
+smpl-nlf-live --hardware --dry-run
+smpl-nlf-live --hardware
+```
+
+The hardware launcher runs `mc_kortex` at 1 kHz and opens a separate MuJoCo
+viewer connected to its GUI server. It uses the Kinova connection settings
+from the user's `mc_rtc.yaml`, and loads the passive SMPL-H model in the hardware controller.
+The viewer mirrors measured joint positions and displays live SMPL geometry.
+Use `smpl-nlf-live --hardware --no-mujoco` to run hardware control and the
+vision pipeline without starting the MuJoCo viewer. In this mode, `mc_rtc_gui`
+connects using its default local IPC configuration.
+The hardware controller starts alongside the vision pipeline and holds its
+current command until a user supplies a position target. Before the first valid
+pose, the human constraint rows are inactive. After acquisition, command updates
+pause if the last valid pose exceeds `SSMPFL.MaxSampleAgeSeconds` in the controller
+configuration. Invalid packets retain the last valid pose until
+that deadline, with unavailable human velocity treated as zero. The application
+still requires physical validation of camera alignment and loop timing.
+
 To use legacy YOLO person detection without the SO(3) T-pose step, run
 `smpl-nlf-live --init-mode legacy`. The camera orientation comes from the
 configured placement. SO(3) remains the default.

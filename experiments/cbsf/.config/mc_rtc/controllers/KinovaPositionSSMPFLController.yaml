@@ -1,0 +1,129 @@
+# CBSF tabletop impact experiment
+# Uncomment optional examples to override inherited settings.
+# Restart the simulation after changing this file.
+# Managed: true  # Required by this controller. Inherited from the installed profile.
+
+SensorImpact:
+  # Exactly one region must match both constraints[0].Regions and the
+  # cbsf_<region> contact geom name in experiments/cbsf/fixture.xml.
+  # Supported regions:
+  #   head, torso
+  #   left_upper_arm, left_forearm, left_hand
+  #   right_upper_arm, right_forearm, right_hand
+  #   left_thigh, left_lower_leg, left_foot
+  #   right_thigh, right_lower_leg, right_foot
+  Region: right_hand
+
+  # Body and Link must identify the same Kinova link. Valid pairs:
+  #   shoulder_link          / joint_1
+  #   half_arm_1_link        / joint_2
+  #   half_arm_2_link        / joint_3
+  #   forearm_link           / joint_4
+  #   spherical_wrist_1_link / joint_5
+  #   spherical_wrist_2_link / joint_6
+  #   bracelet_link          / joint_7
+  Body: bracelet_link
+  Link: joint_7
+  # Impact point in the selected body's local frame [x, y, z] in metres.
+  # Adjust this offset when changing Body. The wrist orientation is free.
+  # Point: [0, 0, -0.061525]  # Flange-axis example for bracelet_link.
+  Point: [0, 0.04, -0.035]
+
+  # Distances along the sensor normal in metres. Positive, finite values.
+  # Editable from the SensorImpact GUI panel while in Rest.
+  Clearance: 0.14           # Pre-impact point above the unloaded plate.
+  TargetPenetration: 0.055  # Fixed position target below the unloaded plate.
+  PositionTolerance: 0.003  # Arrival tolerance for pre-impact, retract and return.
+
+  # Fixed behavior in the current controller:
+  # - First solved contact triggers retraction immediately.
+  # - A 5 ms separation interval confirms release.
+  # - Pre-impact and return require 100 ms of settling.
+  # - Each motion phase has a 10 s timeout.
+  # - Return requires joint error < 0.01 rad and |approach speed| < 0.005 m/s.
+  # - Contact duration and contact trigger are not configurable yet.
+
+PositionTask:
+  Weight: 50.0     # Cartesian position objective weight, positive.
+  Stiffness: 10.0  # Kp in s^-2, positive. Kd = 2 * sqrt(Kp), about 10.95 s^-1.
+  # Example stiffness sweep: 5, 10, 15, 20, 25, 30, 35, 50.
+  # At approach onset the target jumps inside the plate; SSM+PFL regulates speed.
+  # Damping is derived from Stiffness. Separate Damping, orientation, and
+  # per-axis weights are not exposed by this experiment's YAML loader.
+
+PostureTask:
+  Weight: 0.01     # Resting-posture objective weight, positive.
+  Stiffness: 25.0  # Joint-space task stiffness; standard damping = 2 * sqrt(Kp).
+  # Try weights 0.01, 0.03, 0.05 or 0.1. Higher values can prevent the
+  # position error from reaching PositionTolerance because the tasks compete.
+
+constraints:
+  - type: ssmPfl
+    # Monitor all seven movable links, regardless of the impact link.
+    Links: [joint_1, joint_2, joint_3, joint_4, joint_5, joint_6, joint_7]
+    # robotIndex: 0   # Main robot. Alternatively select it by name with robot.
+    # robot: kinova
+    StoppingTimeSeconds: 0.5  # T_stop > 0, in seconds. Scales the SSM distance term.
+    MassFormulation: directional
+    # MassFormulation: crb  # Composite rigid-body effective mass (alternative).
+    # directional uses the point Jacobian and the joint-space inertia matrix.
+    # Alpha: 1000.0  # Velocity damper gain in s^-1 (> 0). Defaults to 1/dt at 1 kHz.
+    # MinDirectionalInverseMass: 1.0e-12  # Numerical tolerance for negative mobility (>= 0).
+    # MinMassEigenvalue: 1.0e-9  # Minimum inertia factor pivot (> 0) for the mass solve.
+    Regions:
+      # The fixture experiment requires exactly one region.
+      # ForceMaxN >= 0 (N). Experimental sweep examples: 10, 20, 40, 60, 80, 100, 140.
+      # StiffnessNPerM > 0 (N/m). CBSF-75 stiffness is 75,000 N/m.
+      # DistanceMarginM >= 0 (m). SSM distance is max(distance - margin, 0).
+      # The PFL speed uses ForceMaxN / sqrt(StiffnessNPerM * effective_mass).
+      # ForceMaxN is a velocity-model budget. Physical force is measured separately.
+      right_hand: { ForceMaxN: 140.0, StiffnessNPerM: 75000.0, DistanceMarginM: 0.05 }
+      # To use another region, replace the active key and update SensorImpact.Region
+      # and the cbsf_<region> geom name. Keep stiffness matched to the modeled sensor.
+      # left_hand: { ForceMaxN: 10.0, StiffnessNPerM: 75000.0, DistanceMarginM: 0.05 }
+
+# Optional distance-input checks, currently inherited from the installed controller.
+# SSMPFL:
+#   MaxSampleAgeSeconds: 0.25  # Maximum age of a distance measurement (> 0).
+#   MaxModelWitnessErrorM: 0.25  # Maximum model vs measured witness discrepancy (> 0).
+#   # HumanRobot is used only for live human tracking outside SensorImpact mode.
+#   # SeparationGeometry has no effect on the fixture distance source.
+
+# Optional overrides for the inherited force-estimation observer pipeline.
+# Uncomment the whole block to tune observer settings.
+# ObserverPipelines:
+#   - name: ContactForceEstimation
+#     run: true
+#     update: true
+#     log: true
+#     observers:
+#       - type: Encoder
+#         # robot: kinova       # Source robot; default is the main robot.
+#         # updateRobot: kinova # Estimated robot; defaults to source.
+#         position: encoderValues  # Alternatives: control, none.
+#         velocity: encoderVelocities  # Alternatives: encoderFiniteDifferences, control, none.
+#         torque: jointTorques  # Alternatives: control, none.
+#         computeFK: true
+#         computeFV: true
+#       - type: ExternalForcesObserver
+#         # robot: kinova
+#         # updateRobot: kinova
+#         estimation_method: MomentumObserver  # Alternative: ForceSensorBased (requires F/T data).
+#         residual_gain: 10.0  # Momentum observer gain; tune estimation lag vs noise.
+#         torque_source_type: JointTorqueMeasurement
+#         # Other torque sources: CommandedTorque, MotorTorqueMeasurement.
+#         # CurrentMeasurement is recognized but unimplemented in this checkout.
+#         use_forces_from_ft_sensors: false
+#         is_active: false  # Estimate without applying external torque feedback.
+
+# Additional experiment settings are in separate files:
+# experiments/cbsf/fixture.xml
+#   CBSF body pos/quat = unloaded plate centre in world m and rotation (w,x,y,z).
+#   compression joint stiffness = 75000 N/m; damping = 40 N*s/m.
+#   compression joint range = [0, 0.007] m; sensor plate mass = 0.2 kg.
+#   Table height, plate dimensions, contact solref/solimp and fixture pose.
+# experiments/cbsf/.config/mc_rtc/mc_rtc.yaml
+#   Controller timestep, main robot, logging and GUI server settings.
+# experiments/cbsf/.config/mc_rtc/mc_mujoco/mc_mujoco.yaml
+#   Camera lookat, distance, azimuth, elevation and visualization options.
+# Run with CBSF_AUTO_START=1 to start one trial automatically.

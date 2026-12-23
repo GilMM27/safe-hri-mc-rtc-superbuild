@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(kinova_controller_benchmark LANGUAGES CXX)
+find_package(mc_rtc REQUIRED)
+add_executable(kinova_controller_benchmark benchmark.cpp)
+target_compile_features(kinova_controller_benchmark PRIVATE cxx_std_17)
+target_link_libraries(kinova_controller_benchmark PRIVATE mc_rtc::mc_control)
