@@ -8,3 +8,9 @@ LogPolicy: threaded
 GUIServer:
   Enable: true
   Timestep: 0.05
+robots:
+  human:
+    module: SMPLH
+    passive: true
+SSMPFL:
+  HumanRobot: human
