@@ -10,7 +10,23 @@ GUIServer:
   Timestep: 0.05
 robots:
   human:
-    module: SMPLH
+    module: human
     passive: true
 SSMPFL:
   HumanRobot: human
+  TrackingStatusKey: HumanTracking::human
+  HumanConvexes:
+    head: [HeadLink]
+    torso: [HipsLink, TorsoLink]
+    left_upper_arm: [LArmLink, LElbowLink]
+    left_forearm: [LForearmLink]
+    left_hand: [LHandLink]
+    right_upper_arm: [RArmLink, RElbowLink]
+    right_forearm: [RForearmLink]
+    right_hand: [RHandLink]
+    left_thigh: [LLegLink]
+    left_lower_leg: [LShinLink]
+    left_foot: [LAnkleLink]
+    right_thigh: [RLegLink]
+    right_lower_leg: [RShinLink]
+    right_foot: [RAnkleLink]

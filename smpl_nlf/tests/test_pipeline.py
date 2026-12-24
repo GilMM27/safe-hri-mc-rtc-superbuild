@@ -19,10 +19,11 @@ class Contracts(unittest.TestCase):
     def test_dense_query_and_preserved_tracking(self):
         class Base:
             vertex_count=0
+            query_count=212+6890+24
             def additional_canonical_points(self,root):return (('packed',np.full((212,3),7,np.float32)),)
             def marker_only_prediction_specs(self,groups):return (('markers',20),('support',192))
             def infer(self):
-                points=np.arange((212+6890+24)*3).reshape(-1,3)
+                points=np.arange(self.query_count*3).reshape(-1,3)
                 return dict(joints_camera_m=points,joints2d_tangent_px=points[:,:2],joint_uncertainty=points[:,0]),{}
         regressor=np.zeros((24,6890),np.float32);regressor[:,0]=1
         runtime=dense_runtime(Base,regressor)()
@@ -36,6 +37,15 @@ class Contracts(unittest.TestCase):
             self.assertEqual(result['joints_camera_m'].shape,(212,3))
             np.testing.assert_array_equal(result['smpl_vertices_camera_m'][0],[636,637,638])
             self.assertEqual(sum(n for _,n in runtime.marker_only_prediction_specs(groups)),7126)
+            tracker = dense_runtime(Base, regressor, landmarks_only=True)()
+            tracker.query_count = 212 + 24
+            groups = tracker.additional_canonical_points(root)
+            self.assertEqual(groups[0][1].shape, (236, 3))
+            result, _ = tracker.infer()
+            self.assertEqual(result['smpl_joints_camera_m'].shape, (24, 3))
+            self.assertNotIn('smpl_vertices_camera_m', result)
+            self.assertEqual(sum(n for _, n in tracker.marker_only_prediction_specs(groups)), 236)
+
     def test_sanitize_and_gaps(self):
         points=np.array([[1,2,3],[np.nan,2,3],[1,2,3],[1,2,3]])
         cleaned,w=sanitize(points,np.array([.1,.1,np.inf,-1]))

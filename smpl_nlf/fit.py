@@ -4,25 +4,24 @@ import json
 import time
 from pathlib import Path
 import numpy as np
-import torch
 from scipy.spatial.transform import Rotation
-from .embedded import embedded_fitter
 from .observations import sanitize, validate_times
 from .placement import resolve_placement
 
 
-def load_recording(directory):
+def load_recording(directory, *, landmarks_only=False):
     manifest=json.loads((directory/'run_manifest.json').read_text())
     identity=manifest.get('coordinate_contract',{}).get('smpl_output',{})
     if identity.get('units') != 'm':
         raise ValueError('Dense recording must explicitly declare metre units')
-    if identity.get('vertex_ids') != list(range(6890)) or identity.get('joint_ids') != list(range(24)):
+    if (identity.get('joint_ids') != list(range(24))
+            or (not landmarks_only and identity.get('vertex_ids') != list(range(6890)))):
         raise ValueError('Recording lacks verified canonical SMPL query identities')
     rows = [json.loads(line) for line in (directory/'frames.jsonl').read_text().splitlines()]
     times = validate_times([row['timestamp_s'] for row in rows])
-    vertices = np.full((len(rows),6890,3),np.nan,dtype=np.float32)
+    vertices = None if landmarks_only else np.full((len(rows),6890,3),np.nan,dtype=np.float32)
     joints = np.full((len(rows),24,3),np.nan,dtype=np.float32)
-    vu = np.full((len(rows),6890),np.nan,dtype=np.float32)
+    vu = None if landmarks_only else np.full((len(rows),6890),np.nan,dtype=np.float32)
     ju = np.full((len(rows),24),np.nan,dtype=np.float32)
     for i,row in enumerate(rows):
         if not row.get('prediction_path') or row.get('smpl_frame_valid') is False: continue
@@ -34,6 +33,8 @@ def load_recording(directory):
         with np.load(path,allow_pickle=False) as data:
             for target,key,shape in ((vertices,'smpl_vertices_camera_m',(6890,3)),(joints,'smpl_joints_camera_m',(24,3)),
                                      (vu,'smpl_vertices_uncertainty',(6890,)),(ju,'smpl_joints_uncertainty',(24,))):
+                if target is None:
+                    continue
                 if key not in data or data[key].shape != shape:
                     raise ValueError(f'Not a dense SMPL recording: missing/invalid {key}')
                 target[i] = data[key]
@@ -41,6 +42,8 @@ def load_recording(directory):
 
 
 def fit_track(model,fitter,vertices,joints,vu,ju,device='cpu'):
+    import torch
+
     v,vw = sanitize(vertices,vu); j,jw = sanitize(joints,ju)
     valid = (np.count_nonzero(vw,axis=1)>=100) & (np.count_nonzero(jw,axis=1)>=4)
     ids = np.flatnonzero(valid)
@@ -101,6 +104,10 @@ def place(result,configuration):
 
 
 def main():
+    import torch
+
+    from .embedded import embedded_fitter
+
     p=argparse.ArgumentParser(description=__doc__)
     for key in ('recording','checkpoint','topology','placement','output'):p.add_argument('--'+key,type=Path,required=True)
     p.add_argument('--device',default='cpu'); args=p.parse_args()

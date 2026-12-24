@@ -2,202 +2,173 @@
 
 #include <mc_control/GlobalPlugin.h>
 #include <mc_control/GlobalPluginMacros.h>
-#include <mc_mujoco/SmplLiveInput.h>
-#include <mc_mujoco/SmplLiveEstimate.h>
-#include "SmplLiveKalmanFilter.h"
 
+#include <cmath>
 #include <cstdlib>
-#include <filesystem>
 #include <stdexcept>
 
 namespace
 {
 struct SMPLNLF : mc_control::GlobalPlugin
 {
-  GlobalPluginConfiguration configuration() override { return {hardware_, false, false}; }
+  GlobalPluginConfiguration configuration() override { return {true, false, true}; }
 
   void init(mc_control::MCGlobalController & controller, const mc_rtc::Configuration &) override
   {
-    const char * topic = std::getenv("SMPL_NLF_ROS_TOPIC");
-    if(!topic || !*topic)
-    {
-      throw std::runtime_error("SMPLNLF requires SMPL_NLF_ROS_TOPIC");
-    }
+    const char * topic = std::getenv("NLF_HUMAN_POSE_TOPIC");
+    if(!topic || !*topic) { throw std::runtime_error("SMPLNLF requires NLF_HUMAN_POSE_TOPIC"); }
     subscriber_ = std::make_unique<smpl_nlf::PoseSubscriber>(topic);
     latest_ = subscriber_->latestPacket();
-    if(hardware_)
-    {
-      const char * cache = std::getenv("SMPLH_CACHE");
-      if(!cache) { throw std::runtime_error("Hardware SMPLNLF requires SMPLH_CACHE"); }
-      auto path = std::filesystem::path(cache);
-      if(path.filename() != "smplh_cache.bin") { path /= "smplh_cache.bin"; }
-      live_.configure(path.string(), true);
-    }
     reset(controller);
   }
 
   void reset(mc_control::MCGlobalController & controller) override
   {
+    const auto safety = controller.controller().config()("SSMPFL");
+    human_ = static_cast<std::string>(safety("HumanRobot"));
+    maxAge_ = safety("MaxSampleAgeSeconds", 0.1);
+    if(!std::isfinite(maxAge_) || maxAge_ <= 0) { throw std::invalid_argument("Invalid human tracking timeout"); }
+    packet_.reset();
+    acceptedAt_ = 0;
+    haveSequence_ = havePrevious_ = acquired_ = velocityValid_ = false;
     auto & store = controller.controller().datastore();
-    using smpl_nlf::LatestPacket;
-    using smpl_nlf::datastoreKey;
-    if(!store.has(datastoreKey)) { store.make<LatestPacket>(datastoreKey); }
-    store.assign<LatestPacket>(datastoreKey, latest_);
-    kalman_.configure(controller.controller().config());
-    if(!hardware_)
-    {
-      simulationLogger_ = &controller.controller().logger();
-      simulationLogsRegistered_ = false;
-      EstimateSmplLivePose estimate;
-      if(kalman_.enabled())
-      {
-        estimate = [this](const SmplLiveInput & live, bool paused) { return estimatePose(live, paused); };
-      }
-      if(!store.has(smplLiveEstimateKey)) { store.make<EstimateSmplLivePose>(smplLiveEstimateKey); }
-      store.assign<EstimateSmplLivePose>(smplLiveEstimateKey, std::move(estimate));
-    }
-    if(hardware_)
-    {
-      const auto safety = controller.controller().config()("SSMPFL");
-      human_ = static_cast<std::string>(safety("HumanRobot"));
-      maxSampleAge_ = safety("MaxSampleAgeSeconds", 0.1);
-      kalman_.addLogEntries(controller.controller().logger(), live_);
-      updateHuman(controller);
-    }
+    key_ = safety("TrackingStatusKey", "HumanTracking::" + human_);
+    if(!store.has(key_)) { store.make<mc_rtc::Configuration>(key_); }
+    publishStatus(store, now());
   }
 
-  void before(mc_control::MCGlobalController & controller) override { if(hardware_) { updateHuman(controller); } }
+  void before(mc_control::MCGlobalController & controller) override
+  {
+    auto & ctl = controller.controller();
+    const auto time = now();
+    const auto packet = latest_();
+    if(packet && packet != packet_)
+    {
+      packet_ = packet;
+      try
+      {
+        update(ctl, mc_rtc::Configuration::fromData(std::string(packet->begin(), packet->end())), time);
+      }
+      catch(const std::exception & error)
+      {
+        velocityValid_ = false;
+        mc_rtc::log::warning("Invalid NLF tracking sample: {}", error.what());
+      }
+    }
+    publishStatus(ctl.datastore(), time);
+  }
+
   void after(mc_control::MCGlobalController &) override {}
 
 private:
-  SmplLiveEstimate estimatePose(const SmplLiveInput & live, bool paused)
+  static double now()
   {
-    if(!simulationLogsRegistered_)
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  }
+
+  void publishStatus(mc_rtc::DataStore & store, double time) const
+  {
+    const double age = acquired_ ? std::max(0., time - acceptedAt_) : -1.;
+    const bool fresh = acquired_ && age <= maxAge_;
+    mc_rtc::Configuration status;
+    status.add("acquired", acquired_);
+    status.add("requiresFresh", acquired_);
+    status.add("fresh", fresh);
+    status.add("age", age);
+    status.add("velocityValid", fresh && velocityValid_);
+    store.assign<mc_rtc::Configuration>(key_, status);
+  }
+
+  void update(mc_control::MCController & ctl, const mc_rtc::Configuration & sample, double time)
+  {
+    const auto session = static_cast<uint64_t>(sample("session"));
+    const auto sequence = static_cast<uint64_t>(sample("sequence"));
+    if(haveSequence_ && session == session_ && sequence <= sequence_) { return; }
+    const bool sameSession = haveSequence_ && session == session_;
+    haveSequence_ = true;
+    session_ = session;
+    sequence_ = sequence;
+    const double source = sample("sourceTime");
+    const double received = sample("receivedAt");
+    const bool previousValid = havePrevious_;
+    havePrevious_ = velocityValid_ = false;
+    if(!static_cast<bool>(sample("valid")) || !std::isfinite(source) || !std::isfinite(received)
+       || received <= 0 || received > time || time - received > maxAge_) { return; }
+    if(sameSession && acquired_ && (received <= acceptedAt_ || source <= sourceTime_)) { return; }
+
+    const Eigen::Vector3d position = sample("position");
+    const Eigen::Vector4d coefficients = sample("orientation");
+    Eigen::Quaterniond orientation(coefficients[0], coefficients[1], coefficients[2], coefficients[3]);
+    if(!position.allFinite() || !coefficients.allFinite() || std::abs(orientation.norm() - 1.) > 1e-5)
     {
-      simulationLogsRegistered_ = true;
-      kalman_.addLogEntries(*simulationLogger_, live);
+      throw std::invalid_argument("Invalid root pose");
     }
-    kalman_.update(live, paused);
-    SmplLiveEstimate estimate;
-    estimate.havePose = kalman_.haveEstimate();
-    estimate.velocityValid = kalman_.velocityValid();
-    if(!estimate.havePose) return estimate;
-    const auto & position = kalman_.position();
-    std::copy_n(position.data(), 3, estimate.pose.begin());
-    for(size_t i = 0; i < 24; ++i)
+    orientation.normalize();
+    const auto joints = static_cast<std::map<std::string, double>>(sample("joints"));
+    auto & human = ctl.robots().robot(human_);
+    for(const auto & [name, value] : joints)
     {
-      const auto & orientation = kalman_.rotation(i);
-      auto * q = estimate.pose.data() + 3 + 4*i;
-      q[0] = orientation.w();
-      std::copy_n(orientation.vec().data(), 3, q + 1);
-      if(estimate.velocityValid)
+      if(human.mb().joint(human.jointIndexByName(name)).dof() != 1 || !std::isfinite(value))
       {
-        const auto angular = kalman_.angular(i);
-        std::copy_n(angular.data(), 3, estimate.angular[i].begin());
+        throw std::invalid_argument("Invalid articulated joint: " + name);
       }
     }
-    if(estimate.velocityValid)
+    if(joints.empty() || (acquired_ && joints.size() != joints_.size()))
     {
-      const auto linear = kalman_.linear();
-      std::copy_n(linear.data(), 3, estimate.linear.begin());
+      throw std::invalid_argument("Incomplete articulated pose");
     }
-    return estimate;
-  }
 
-  void updateHuman(mc_control::MCGlobalController & controller)
-  {
-    auto & ctl = controller.controller();
-    live_.poll(latest_());
-    const double age = live_.poseReceived > 0. ? SmplLiveInput::now() - live_.poseReceived : -1.;
-    // Invalid packets leave the last valid pose in live_.pose. Its age, rather
-    // than the latest packet's validity, determines whether it is usable.
-    const bool fresh = live_.havePose && age >= 0. && age <= maxSampleAge_;
-    kalman_.update(live_);
-    const bool filtered = kalman_.enabled() && kalman_.haveEstimate();
-    const bool velocityValid = kalman_.enabled() ? kalman_.velocityValid()
-        : live_.fresh() && live_.previousPose.size() == 99 && live_.previousPeriod > 0.;
-    if(live_.havePose)
+    const double dt = source - sourceTime_;
+    velocityValid_ = sameSession && previousValid && dt > 0 && dt <= maxAge_
+                     && received - acceptedAt_ <= maxAge_;
+    auto apply = [&](mc_rbdyn::Robot & robot)
     {
-      auto apply = [&](mc_rbdyn::Robot & human)
+      for(auto & joint : robot.alpha()) { std::fill(joint.begin(), joint.end(), 0.); }
+      robot.posW(sva::PTransformd(orientation.toRotationMatrix().transpose(), position));
+      if(velocityValid_)
       {
-        for(size_t i = 0; i < 24; ++i)
-        {
-          const size_t joint = i == 0 ? 0 : human.jointIndexByName("smplh_joint_" + std::to_string(i));
-          const float * q = live_.pose.data() + 3 + 4 * i;
-          auto & alpha = human.alpha()[joint];
-          std::fill(alpha.begin(), alpha.end(), 0.);
-          if(i == 0) { human.q()[joint] = {q[0], q[1], q[2], q[3], live_.pose[0], live_.pose[1], live_.pose[2]}; }
-          else { human.q()[joint].assign(q, q + 4); }
-          if(filtered)
-          {
-            const auto & orientation = kalman_.rotation(i);
-            human.q()[joint] = {orientation.w(), orientation.x(), orientation.y(), orientation.z()};
-            if(i == 0)
-            {
-              const auto & position = kalman_.position();
-              human.q()[joint].insert(human.q()[joint].end(), {position.x(), position.y(), position.z()});
-            }
-            if(velocityValid)
-            {
-              const auto angular = kalman_.angular(i);
-              std::copy(angular.data(), angular.data()+3, alpha.begin());
-              if(i == 0)
-              {
-                const auto linear = kalman_.linear();
-                std::copy(linear.data(), linear.data()+3, alpha.begin()+3);
-              }
-            }
-          }
-          else if(velocityValid)
-          {
-            const float * previous = live_.previousPose.data() + 3 + 4 * i;
-            const Eigen::Quaterniond a(previous[0], previous[1], previous[2], previous[3]);
-            const Eigen::Quaterniond b(q[0], q[1], q[2], q[3]);
-            const Eigen::AngleAxisd delta(a.conjugate() * b);
-            const Eigen::Vector3d angular = delta.axis() * delta.angle() / live_.previousPeriod;
-            for(int axis = 0; axis < 3; ++axis) { alpha[axis] = angular[axis]; }
-            if(i == 0)
-            {
-              const Eigen::Vector3d linear = b.conjugate()
-                  * ((Eigen::Map<const Eigen::Vector3f>(live_.pose.data())
-                      - Eigen::Map<const Eigen::Vector3f>(live_.previousPose.data())).cast<double>()
-                     / live_.previousPeriod).eval();
-              for(int axis = 0; axis < 3; ++axis) { alpha[3 + axis] = linear[axis]; }
-            }
-          }
-        }
-        human.forwardKinematics();
-        human.forwardVelocity();
-      };
-      apply(ctl.robots().robot(human_));
-      apply(ctl.realRobots().robot(human_));
+        const Eigen::AngleAxisd delta(previousOrientation_.conjugate() * orientation);
+        const Eigen::Vector3d angular = delta.axis() * delta.angle() / dt;
+        const Eigen::Vector3d linear = orientation.conjugate() * ((position - previousPosition_) / dt);
+        std::copy_n(angular.data(), 3, robot.alpha()[0].begin());
+        std::copy_n(linear.data(), 3, robot.alpha()[0].begin() + 3);
+      }
+      for(const auto & [name, value] : joints)
+      {
+        const auto index = robot.jointIndexByName(name);
+        robot.q()[index][0] = value;
+        if(velocityValid_) { robot.alpha()[index][0] = (value - joints_.at(name)) / dt; }
+      }
+      robot.forwardKinematics();
+      robot.forwardVelocity();
+    };
+    if(acquired_)
+    {
+      for(const auto & [name, value] : joints)
+      {
+        if(!joints_.count(name)) { throw std::invalid_argument("Unexpected articulated joint: " + name); }
+      }
     }
-    mc_rtc::Configuration status;
-    status.add("acquired", live_.havePose);
-    status.add("fresh", fresh);
-    status.add("held", live_.havePose && !live_.fresh());
-    status.add("velocityValid", velocityValid);
-    status.add("session", live_.session);
-    status.add("sequence", live_.sequence);
-    status.add("age", age);
-    // Before the first fitted pose, use the controller's no-human behavior.
-    // After acquisition, an expired pose requires a command hold.
-    status.add("requiresFresh", live_.havePose);
-    const auto key = "SMPLHTracking::" + human_;
-    auto & store = ctl.datastore();
-    if(!store.has(key)) { store.make<mc_rtc::Configuration>(key); }
-    store.assign<mc_rtc::Configuration>(key, status);
+    apply(human);
+    apply(ctl.realRobots().robot(human_));
+    joints_ = joints;
+    previousPosition_ = position;
+    previousOrientation_ = orientation;
+    sourceTime_ = source;
+    acceptedAt_ = received;
+    acquired_ = havePrevious_ = true;
   }
 
-  const bool hardware_ = std::getenv("SMPL_NLF_HARDWARE") != nullptr;
-  SmplLiveInput live_;
-  SmplLiveKalmanFilter kalman_;
-  mc_rtc::Logger * simulationLogger_ = nullptr;
-  bool simulationLogsRegistered_ = false;
-  double maxSampleAge_ = 0.1;
-  std::string human_;
-  smpl_nlf::LatestPacket latest_;
   std::unique_ptr<smpl_nlf::PoseSubscriber> subscriber_;
+  smpl_nlf::LatestPacket latest_;
+  smpl_nlf::Mailbox packet_;
+  std::string human_, key_;
+  std::map<std::string, double> joints_;
+  Eigen::Vector3d previousPosition_ = Eigen::Vector3d::Zero();
+  Eigen::Quaterniond previousOrientation_ = Eigen::Quaterniond::Identity();
+  uint64_t session_ = 0, sequence_ = 0;
+  double sourceTime_ = 0, acceptedAt_ = 0, maxAge_ = 0;
+  bool haveSequence_ = false, havePrevious_ = false, acquired_ = false, velocityValid_ = false;
 };
 }
 

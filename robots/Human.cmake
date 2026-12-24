@@ -1,14 +1,14 @@
 option(WITH_HUMAN "Build human model for mc_rtc" OFF)
 
-if(NOT WITH_HUMAN)
+if(NOT WITH_HUMAN AND NOT WITH_SMPL_NLF)
   return()
 endif()
 
-AddCatkinProject(
+AddProject(
   human_description
   GITHUB jrl-umi3218/human_description
   GIT_TAG origin/master
-  WORKSPACE data_ws
+  CMAKE_ARGS ${MC_RTC_ROS_OPTION}
 )
 
 AddProject(

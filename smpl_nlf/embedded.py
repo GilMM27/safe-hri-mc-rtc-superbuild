@@ -3,8 +3,6 @@ import hashlib
 import pickle
 from pathlib import Path
 import numpy as np
-import torch
-from smplfitter.pt import BodyModel, BodyFitter
 
 PARENTS = [-1,0,0,0,1,2,3,4,5,6,7,8,9,9,9,12,13,14,16,17,18,19,20,21]
 
@@ -18,6 +16,9 @@ def sha256(path):
 
 
 def embedded_fitter(checkpoint, device='cpu', topology=None):
+    import torch
+    from smplfitter.pt import BodyModel, BodyFitter
+
     import torchvision  # Register torchvision::nms before loading TorchScript.
     del torchvision
     source = torch.jit.load(str(checkpoint), map_location=device).body_models.smpl
