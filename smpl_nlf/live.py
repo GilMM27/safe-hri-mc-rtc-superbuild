@@ -69,7 +69,7 @@ class LiveLandmarkTracker:
                                   orientation=Rotation.from_rotvec(q[3:6]).as_quat()[[3, 0, 1, 2]].tolist(),
                                   joints=dict(zip(self.fitter.joint_names, q[6:].tolist())))
                 except ValueError as error:
-                    self.previous = None
+                    # Keep the last accepted fit as the seed when landmarks return.
                     log.write(json.dumps(dict(sequence=sequence, error=str(error)))+'\n')
                 try:
                     self.publisher.publish(json.dumps(packet, allow_nan=False).encode())

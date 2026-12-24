@@ -177,13 +177,11 @@ def main():
         offset = translation
         if offset is None:
             if not np.isfinite(points[0]).all():
-                previous = None
                 continue
             offset = initial_target - points[0]
         try:
             previous = fitter.fit(points + offset, errors, previous)
         except ValueError:
-            previous = None
             continue
         translation = offset
         coordinates[index] = previous

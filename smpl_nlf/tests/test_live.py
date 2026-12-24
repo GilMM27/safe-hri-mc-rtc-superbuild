@@ -2,14 +2,43 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import numpy as np
 import torch
-from smpl_nlf.live import recovery_tracker, install_resumed_orientation
+from smpl_nlf.live import LiveLandmarkTracker, recovery_tracker, install_resumed_orientation
 from .test_pipeline import PANORAMICS_ROOT
 
 
 class LiveContracts(unittest.TestCase):
+    def test_gap_keeps_last_accepted_fit_as_recovery_seed(self):
+        import queue
+        import sys
+        import time
+        from types import SimpleNamespace
+
+        packets = queue.Queue()
+        publisher = SimpleNamespace(publish=lambda data: packets.put(json.loads(data)), close=lambda: None)
+        first = np.array([1., 0., 0., 0., 0., 0.])
+        fitter = Mock(joint_names=[])
+        fitter.fit.side_effect = [first, ValueError('Unreliable landmarks'), first.copy()]
+        placement = dict(R_simulation_from_C0=np.eye(3).tolist(), t_simulation_from_C0_m=[0, 0, 0])
+        prediction = dict(smpl_joints_camera_m=np.zeros((24, 3)), smpl_joints_uncertainty=np.ones(24))
+
+        with (tempfile.TemporaryDirectory() as folder,
+              patch('smpl_nlf.landmark_fit.LandmarkFitter', return_value=fitter),
+              patch.dict(sys.modules, {'smpl_nlf.ros_pose': SimpleNamespace(PosePublisher=lambda _: publisher)})):
+            tracker = LiveLandmarkTracker(None, placement, 'test', Path(folder) / 'fit.jsonl')
+            try:
+                for index, (frame, valid) in enumerate(((prediction, True), (None, False),
+                                                        (prediction, False), (prediction, True))):
+                    tracker.submit(frame, np.eye(3), index, time.monotonic())
+                    packet = packets.get(timeout=2)
+                    self.assertEqual(packet['valid'], valid)
+                    self.assertEqual('position' in packet, valid)
+                self.assertIs(fitter.fit.call_args.args[-1], first)
+            finally:
+                tracker.close()
+
     @unittest.skipUnless(PANORAMICS_ROOT, 'Requires a configured PANORAMICS checkout')
     def test_legacy_live_exports_dense_points_in_physical_camera_frame(self):
         import sys
