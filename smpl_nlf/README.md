@@ -188,9 +188,10 @@ SSMPFL:
 
 The estimator uses a constant-velocity model with continuous white acceleration noise
 (densities in m²/s³ and rad²/s³). It filters the collision model pose and velocity at
-camera sample times. The raw live surface remains visible for comparison. Use
-simulation to assess the response delay and the effect of the noise settings on
-rapid human approaches before physical testing.
+camera sample times, using separate SO(3) error covariances for each joint.
+The SMPL-NLF plugin owns the estimator for hardware and simulation. With the
+filter enabled, MuJoCo displays the filtered pose using the body capsules
+and uses the same estimated pose for controller geometry.
 
 To use legacy YOLO person detection without the SO(3) T-pose step, run
 `smpl-nlf-live --init-mode legacy`. The camera orientation comes from the

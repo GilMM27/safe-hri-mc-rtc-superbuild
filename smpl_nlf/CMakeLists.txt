@@ -19,7 +19,7 @@ target_include_directories(smpl_live_bridge_probe PRIVATE ${MC_MUJOCO_SOURCE_DIR
 target_link_libraries(smpl_live_bridge_probe PRIVATE ${MUJOCO_LIBRARY} Threads::Threads rclcpp::rclcpp ${std_msgs_TARGETS})
 
 add_executable(smpl_live_kalman_probe native/probes/live_kalman_probe.cpp)
-target_include_directories(smpl_live_kalman_probe PRIVATE ${MC_MUJOCO_SOURCE_DIR})
+target_include_directories(smpl_live_kalman_probe PRIVATE ${MC_MUJOCO_SOURCE_DIR} plugin)
 target_link_libraries(smpl_live_kalman_probe PRIVATE mc_rtc::mc_rtc_utils)
 
 include(CTest)

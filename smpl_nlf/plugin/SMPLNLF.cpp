@@ -3,7 +3,8 @@
 #include <mc_control/GlobalPlugin.h>
 #include <mc_control/GlobalPluginMacros.h>
 #include <mc_mujoco/SmplLiveInput.h>
-#include <mc_mujoco/SmplLiveKalmanFilter.h>
+#include <mc_mujoco/SmplLiveEstimate.h>
+#include "SmplLiveKalmanFilter.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -42,12 +43,24 @@ struct SMPLNLF : mc_control::GlobalPlugin
     using smpl_nlf::datastoreKey;
     if(!store.has(datastoreKey)) { store.make<LatestPacket>(datastoreKey); }
     store.assign<LatestPacket>(datastoreKey, latest_);
+    kalman_.configure(controller.controller().config());
+    if(!hardware_)
+    {
+      simulationLogger_ = &controller.controller().logger();
+      simulationLogsRegistered_ = false;
+      EstimateSmplLivePose estimate;
+      if(kalman_.enabled())
+      {
+        estimate = [this](const SmplLiveInput & live, bool paused) { return estimatePose(live, paused); };
+      }
+      if(!store.has(smplLiveEstimateKey)) { store.make<EstimateSmplLivePose>(smplLiveEstimateKey); }
+      store.assign<EstimateSmplLivePose>(smplLiveEstimateKey, std::move(estimate));
+    }
     if(hardware_)
     {
       const auto safety = controller.controller().config()("SSMPFL");
       human_ = static_cast<std::string>(safety("HumanRobot"));
       maxSampleAge_ = safety("MaxSampleAgeSeconds", 0.1);
-      kalman_.configure(controller.controller().config());
       kalman_.addLogEntries(controller.controller().logger(), live_);
       updateHuman(controller);
     }
@@ -57,6 +70,40 @@ struct SMPLNLF : mc_control::GlobalPlugin
   void after(mc_control::MCGlobalController &) override {}
 
 private:
+  SmplLiveEstimate estimatePose(const SmplLiveInput & live, bool paused)
+  {
+    if(!simulationLogsRegistered_)
+    {
+      simulationLogsRegistered_ = true;
+      kalman_.addLogEntries(*simulationLogger_, live);
+    }
+    kalman_.update(live, paused);
+    SmplLiveEstimate estimate;
+    estimate.havePose = kalman_.haveEstimate();
+    estimate.velocityValid = kalman_.velocityValid();
+    if(!estimate.havePose) return estimate;
+    const auto & position = kalman_.position();
+    std::copy_n(position.data(), 3, estimate.pose.begin());
+    for(size_t i = 0; i < 24; ++i)
+    {
+      const auto & orientation = kalman_.rotation(i);
+      auto * q = estimate.pose.data() + 3 + 4*i;
+      q[0] = orientation.w();
+      std::copy_n(orientation.vec().data(), 3, q + 1);
+      if(estimate.velocityValid)
+      {
+        const auto angular = kalman_.angular(i);
+        std::copy_n(angular.data(), 3, estimate.angular[i].begin());
+      }
+    }
+    if(estimate.velocityValid)
+    {
+      const auto linear = kalman_.linear();
+      std::copy_n(linear.data(), 3, estimate.linear.begin());
+    }
+    return estimate;
+  }
+
   void updateHuman(mc_control::MCGlobalController & controller)
   {
     auto & ctl = controller.controller();
@@ -145,6 +192,8 @@ private:
   const bool hardware_ = std::getenv("SMPL_NLF_HARDWARE") != nullptr;
   SmplLiveInput live_;
   SmplLiveKalmanFilter kalman_;
+  mc_rtc::Logger * simulationLogger_ = nullptr;
+  bool simulationLogsRegistered_ = false;
   double maxSampleAge_ = 0.1;
   std::string human_;
   smpl_nlf::LatestPacket latest_;

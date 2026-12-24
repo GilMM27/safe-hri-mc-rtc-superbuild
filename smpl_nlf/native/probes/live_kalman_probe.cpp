@@ -16,6 +16,7 @@ int main()
   {
     live.previousPose = live.pose;
     live.previousPeriod = dt;
+    live.sourceTime += dt;
     live.pose[0] = static_cast<float>(x);
     const double sign = flip ? -1. : 1.;
     live.pose[3] = static_cast<float>(sign * std::cos(angle/2.));
@@ -58,4 +59,58 @@ int main()
   check(filter.velocityValid(), "Reacquisition velocity failed");
   filter.update(live, true);
   check(!filter.velocityValid(), "Pause did not clear velocity validity");
+  // The transport can accept samples faster than the estimator consumes them.
+  // A skipped packet must not shorten the prediction interval.
+  filter.reset();
+  sample(0., 0.);
+  SmplLiveKalmanFilter reference = filter;
+  SmplLiveInput referenceLive = live;
+  const double dt = 1./30.;
+  live.sourceTime += dt;
+  ++live.revision;
+  live.pose[0] = .05f;
+  sample(.1, .2, dt);
+  referenceLive.sourceTime = live.sourceTime;
+  referenceLive.received = SmplLiveInput::now();
+  referenceLive.previousPeriod = 2.*dt;
+  referenceLive.pose = live.pose;
+  referenceLive.revision = live.revision;
+  reference.update(referenceLive);
+  check((filter.position()-reference.position()).norm() < 1e-10, "Skipped sample changed position prediction");
+  check((filter.linear()-reference.linear()).norm() < 1e-10, "Skipped sample changed velocity prediction");
+  check(filter.rotation(0).angularDistance(reference.rotation(0)) < 1e-10, "Skipped sample changed rotation prediction");
+
+  // An invalid packet may have been accepted and superseded before update().
+  ++live.continuity;
+  sample(3., .4);
+  check(!filter.velocityValid() && std::abs(filter.position().x()-3.) < 1e-6, "Hidden tracking loss did not reseed");
+  ++live.session;
+  sample(4., .5);
+  check(!filter.velocityValid() && std::abs(filter.position().x()-4.) < 1e-6, "Session restart did not reseed");
+
+  // Exercise changing rotation axes in a non-root joint.
+  filter.reset();
+  Eigen::Quaterniond orientation(Eigen::AngleAxisd(.7, Eigen::Vector3d::UnitY()));
+  Eigen::Vector3d omega;
+  for(int k = 0; k < 300; ++k)
+  {
+    const double time = k*dt;
+    omega = Eigen::Vector3d(std::cos(time), std::sin(time), .4);
+    orientation = Eigen::Quaterniond(Eigen::AngleAxisd(dt*omega.norm(), omega.normalized())) * orientation;
+    live.previousPose = live.pose;
+    live.pose[7] = static_cast<float>(orientation.w());
+    live.pose[8] = static_cast<float>(orientation.x());
+    live.pose[9] = static_cast<float>(orientation.y());
+    live.pose[10] = static_cast<float>(orientation.z());
+    live.previousPeriod = dt;
+    live.sourceTime += dt;
+    live.received = SmplLiveInput::now();
+    ++live.revision;
+    filter.update(live);
+    if(k > 30)
+    {
+      check(filter.rotation(1).angularDistance(orientation) < .04, "Multi-axis orientation tracking failed");
+      check((filter.angular(1)-orientation.conjugate()*omega).norm() < .25, "Multi-axis angular rate tracking failed");
+    }
+  }
 }

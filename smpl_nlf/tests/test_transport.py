@@ -63,6 +63,7 @@ class TransportContracts(unittest.TestCase):
                     state = wait_for(lambda state: state['sequence'] == 1, send(1))
                     self.assertTrue(state['fresh'])
                     self.assertEqual(state['root_x'], 1)
+                    initial_continuity = state['continuity']
                     time.sleep(.45)
                     self.assertFalse(poll()['fresh'])
 
@@ -70,7 +71,11 @@ class TransportContracts(unittest.TestCase):
                     self.assertFalse(state['fresh'])
                     self.assertTrue(state['have_pose'])
                     self.assertEqual(state['root_x'], 1)
-                    self.assertTrue(wait_for(lambda state: state['sequence'] == 3, send(3))['fresh'])
+                    self.assertGreater(state['continuity'], initial_continuity)
+                    interrupted_continuity = state['continuity']
+                    state = wait_for(lambda state: state['sequence'] == 3, send(3))
+                    self.assertTrue(state['fresh'])
+                    self.assertGreater(state['continuity'], interrupted_continuity)
                     state = wait_for(lambda state: state['rejected'] > 0, send(4, identity='b' * 64))
                     self.assertEqual(state['sequence'], 3)
                     send(2)
@@ -80,7 +85,12 @@ class TransportContracts(unittest.TestCase):
                     state = wait_for(lambda state: state['sequence'] == 1, send(1, False, session=13))
                     self.assertFalse(state['fresh'])
                     self.assertTrue(state['have_pose'])
-                    self.assertTrue(wait_for(lambda state: state['sequence'] == 2, send(2, session=13))['fresh'])
+                    state = wait_for(lambda state: state['sequence'] == 2, send(2, session=13))
+                    self.assertTrue(state['fresh'])
+                    continuity = state['continuity']
+                    state = wait_for(lambda state: state['sequence'] == 3, send(3, session=13))
+                    self.assertTrue(state['fresh'])
+                    self.assertEqual(state['continuity'], continuity)
                     self.assertEqual(list(root.iterdir()), [root / 'live_identity.txt'])
                 finally:
                     process.stdin.write('quit\n')
