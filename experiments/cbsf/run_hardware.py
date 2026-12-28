@@ -189,7 +189,7 @@ def main():
         parser.error(str(error))
 
     driver_command = ['ros2', 'run', 'bota_driver', 'bota_driver_node', '--ros-args',
-                      '-r', f'__node:={SENSOR}', '-p', f'config_file:={driver_path}', '-p', 'output_rate:=0.0']
+                      '-r', f'__node:={SENSOR}', '-p', f'config_file:={driver_path}', '-p', 'output_rate:=1000.0']
     if args.dry_run:
         print('Use existing Bota driver' if args.existing_driver else shlex.join(driver_command))
         if not args.sensor_only:

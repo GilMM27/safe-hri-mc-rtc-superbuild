@@ -38,6 +38,8 @@ class DriverConfigTest(unittest.TestCase):
         result = self.dry_run(driver_config("SN000001"))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("bota_driver_node", result.stdout)
+        # Gen 0 EtherCAT is a polling interface; asynchronous output is unsupported.
+        self.assertIn("output_rate:=1000.0", result.stdout)
 
 
 if __name__ == "__main__":
