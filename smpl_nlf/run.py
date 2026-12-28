@@ -60,32 +60,6 @@ def live_environment(topic, gui_socket):
     return env
 
 
-def hardware_cpu_masks():
-    """Reserve up to two fast physical cores for cyclic hardware communication."""
-    if not hasattr(os, 'sched_getaffinity') or not shutil.which('taskset'):
-        return None
-    allowed = os.sched_getaffinity(0)
-    groups = {}
-    try:
-        for cpu in sorted(allowed):
-            path = Path(f'/sys/devices/system/cpu/cpu{cpu}')
-            key = ((path / 'topology/physical_package_id').read_text().strip(),
-                   (path / 'topology/core_id').read_text().strip())
-            frequency = path / 'cpufreq/cpuinfo_max_freq'
-            speed = int(frequency.read_text()) if frequency.exists() else 0
-            group = groups.setdefault(key, {'cpus': [], 'speed': speed})
-            group['cpus'].append(cpu)
-    except (OSError, ValueError):
-        return None
-    if len(groups) < 2:
-        return None
-    core_count = 2 if len(groups) >= 4 else 1
-    ranked = sorted(groups.values(), key=lambda group: (group['speed'], min(group['cpus'])), reverse=True)
-    control = {cpu for group in ranked[:core_count] for cpu in group['cpus']}
-    encode = lambda cpus: ','.join(map(str, sorted(cpus)))
-    return encode(control), encode(allowed - control)
-
-
 def hardware_configuration():
     """Read Kortex settings without inheriting unrelated global controller settings."""
     import yaml
@@ -310,11 +284,6 @@ def main():
         if args.headless or args.simulator_headless:
             simulator.extend(['--without-visualization', '--without-mc-rtc-gui'])
         commands.append(('simulator', simulator, live, env))
-    if args.hardware and (masks := hardware_cpu_masks()):
-        control_cpus, application_cpus = masks
-        print(f'Hardware controller CPUs: {control_cpus}; application CPUs: {application_cpus}', flush=True)
-        commands = [(name, ['taskset', '-c', control_cpus if name == 'controller' else application_cpus, *command],
-                     cwd, child_env) for name, command, cwd, child_env in commands]
     print(f'ROS 2 pose topic: {topic}', flush=True)
     if args.hardware:
         print(f'mc_rtc GUI IPC host: {gui_socket}', flush=True)
