@@ -1,0 +1,62 @@
+# Local measurements and trial parameters for one physical CBSF trial.
+# Copy this file outside the repository and fill in every null. The launcher
+# (run_hardware.py) refuses to start while any required value is missing.
+# Comments give conservative first-trial starting points, not a safety case:
+# review each value against your fixture before removing null.
+#
+# FixtureFace is the centre of the unloaded CBSF measuring surface in the
+# mc_rtc world frame (metres). FixtureAxis is the unit direction from the
+# sensor into the plate. For a horizontal plate facing up with the robot
+# above it, the axis is [0, 0, -1] and the face is [x, y, plate height].
+# Register the face by touch-off, see "Register the fixture" in README.md.
+SensorImpact:
+  FixtureFace: null          # measured, e.g. [0.45, 0.0, 0.312]
+  FixtureAxis: [0.0, 0.0, -1.0]
+  # CBSF measuring surface is 80 mm in diameter.
+  FixtureRadius: 0.04
+  # Thickness of the modelled plate solid behind the face. Measure the
+  # moving plate; 0.01 is a placeholder used by the smoke test only.
+  FixtureThickness: null
+  # Pre-impact point above the face (m). Start at 0.10 or more so the
+  # reorientation to the approach axis happens away from the plate.
+  Clearance: null
+  # Nominal position target below the face (m). First contact retracts
+  # immediately, so this mostly sets approach drive. Start at 0.002.
+  TargetPenetration: null
+  # Geometric penetration limit (m). The CBSF-75 reaches its 500 N range
+  # limit near 500 / 75 ≈ 6.7 mm of spring travel; fault well before
+  # that. Start at 0.004.
+  MaxTravel: null
+  # Cartesian arrival tolerance (m). The simulation uses 0.002-0.003.
+  PositionTolerance: null
+  # The Bota face (63 mm across) must stay inside the 80 mm CBSF surface,
+  # which leaves at most 8.5 mm of centre offset. Start lateral at 0.005
+  # and orientation at 0.05 rad (about 3 degrees).
+  OrientationToleranceRad: null
+  LateralToleranceM: null
+  # Normal-force thresholds (N) on the tared Bota reading. Contact must
+  # clear the unloaded baseline excursion through the approach motion
+  # (measure it in a no-contact dry run first; the gravity residual of
+  # the 0.081 kg tool-side mass alone is up to about 0.8 N). Start at
+  # contact 10, release 5. MaxForceN aborts the trial; start at 150,
+  # well under the CBSF-75 range (500 N) and the Bota Fz range (1200 N).
+  # Note the CBSF calibrated range starts at 20 N, so only peaks above
+  # 20 N are ground truth.
+  ContactForceN: null
+  ReleaseForceN: null
+  MaxForceN: null
+  # Reaction against the approach axis gives a positive normal force.
+  # Verify the sign by hand-loading the unloaded, stationary sensor
+  # toward the plate before any impact. Flip to -1.0 if it reads negative.
+  ForceSign: 1.0
+# SSM+PFL velocity-model budget (N), not a measured force. The PFL speed
+# limit is ForceMaxN / sqrt(75000 * effective_mass). Simulation used 140
+# for the hand region; start hardware at 70 or below.
+ForceMaxN: null
+# Fraction of each joint velocity limit the QP step may use. Start at 0.25.
+JointVelocityPercent: null
+# SSM stopping time (s). The simulation uses 0.5.
+StoppingTimeSeconds: null
+# SSM distance margin (m): the safety row uses max(distance - margin, 0).
+# The simulation uses 0.05.
+DistanceMarginM: null
