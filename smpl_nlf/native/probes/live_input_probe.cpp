@@ -18,6 +18,7 @@ int main(int argc, char ** argv)
               << ",\"valid\":" << (live.valid?"true":"false")
               << ",\"have_pose\":" << (live.havePose?"true":"false")
               << ",\"sequence\":" << live.sequence << ",\"revision\":" << live.revision
+              << ",\"continuity\":" << live.continuity
               << ",\"rejected\":" << live.rejectedFrames << ",\"root_x\":" << live.pose[0] << "}" << std::endl;
   }
 }

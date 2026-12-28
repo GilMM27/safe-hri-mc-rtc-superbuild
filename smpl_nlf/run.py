@@ -75,13 +75,60 @@ def live_environment(cache, topic, live, gui_socket):
                 MC_MUJOCO_GUI_REP_URI=f'ipc://{gui_socket}_rep.ipc')
 
 
+def hardware_sample_age(prefix):
+    """Read the installed and per-user controller settings in mc_rtc load order."""
+    import yaml
+
+    name = 'KinovaPositionSSMPFLController'
+    timeout = 0.1  # Controller default if no configuration specifies a value.
+    for directory in (prefix / 'lib/mc_controller/etc', Path.home() / '.config/mc_rtc/controllers'):
+        for suffix in ('.conf', '.yaml', '.yml'):
+            path = directory / (name + suffix)
+            if path.is_file():
+                config = yaml.safe_load(path.read_text()) or {}
+                timeout = config.get('SSMPFL', {}).get('MaxSampleAgeSeconds', timeout)
+                break
+    timeout = float(timeout)
+    if not math.isfinite(timeout) or not 0.05 <= timeout <= 10:
+        raise ValueError('SSMPFL.MaxSampleAgeSeconds must be in [0.05, 10] for live tracking')
+    return timeout
+
+
+def hardware_cpu_masks():
+    """Reserve up to two fast physical cores for cyclic hardware communication."""
+    if not hasattr(os, 'sched_getaffinity') or not shutil.which('taskset'):
+        return None
+    allowed = os.sched_getaffinity(0)
+    groups = {}
+    try:
+        for cpu in sorted(allowed):
+            path = Path(f'/sys/devices/system/cpu/cpu{cpu}')
+            key = ((path / 'topology/physical_package_id').read_text().strip(),
+                   (path / 'topology/core_id').read_text().strip())
+            frequency = path / 'cpufreq/cpuinfo_max_freq'
+            speed = int(frequency.read_text()) if frequency.exists() else 0
+            group = groups.setdefault(key, {'cpus': [], 'speed': speed})
+            group['cpus'].append(cpu)
+    except (OSError, ValueError):
+        return None
+    if len(groups) < 2:
+        return None
+    core_count = 2 if len(groups) >= 4 else 1
+    ranked = sorted(groups.values(), key=lambda group: (group['speed'], min(group['cpus'])), reverse=True)
+    control = {cpu for group in ranked[:core_count] for cpu in group['cpus']}
+    encode = lambda cpus: ','.join(map(str, sorted(cpus)))
+    return encode(control), encode(allowed - control)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--hardware', action='store_true', help='Use mc_kortex for the physical Kinova')
     parser.add_argument('--simulator-only', action='store_true', help='Use an already running producer')
     parser.add_argument('--dry-run', action='store_true', help='Print commands without starting processes')
     parser.add_argument('--headless', action='store_true')
+    parser.add_argument('--no-mujoco', action='store_true', help='Skip launching MuJoCo in hardware mode')
     parser.add_argument('--simulator-headless', action='store_true',
-                        help='Keep the Panoramics viewer but disable simulator visualization')
+                        help='Disable simulator visualization (legacy alias for --no-mujoco in hardware mode)')
     parser.add_argument('--max-frames', type=int, help='Stop after this many processed frames')
     parser.add_argument('--init-mode', choices=('so3', 'legacy'), default='so3',
                         help='Camera initialization method (default: so3)')
@@ -104,6 +151,9 @@ def main():
     parser.add_argument('--camera-streamer', type=Path, help='Streamer built for the camera profile resolution')
     parser.add_argument('--producer-python', type=Path, help='Python interpreter with PANORAMICS dependencies')
     args = parser.parse_args()
+    if args.no_mujoco and not args.hardware:
+        parser.error('--no-mujoco requires --hardware')
+    mujoco_needed = not args.hardware or not (args.headless or args.simulator_headless or args.no_mujoco)
     if args.init_mode == 'legacy' and args.resume_initialization is not None:
         parser.error('--resume-initialization requires --init-mode so3')
     apply_local_config(parser, args)
@@ -112,8 +162,11 @@ def main():
     camera_path = binary / 'insta360_streamer' if binary else shutil.which('insta360_streamer')
     if args.camera_streamer is not None:
         camera_path = args.camera_streamer.resolve()
-    if not simulator_path or not Path(simulator_path).is_file():
+    if mujoco_needed and (not simulator_path or not Path(simulator_path).is_file()):
         parser.error('mc_mujoco is required in --prefix/bin or PATH')
+    hardware_path = binary / 'mc_kortex' if binary else shutil.which('mc_kortex')
+    if args.hardware and (not hardware_path or not Path(hardware_path).is_file()):
+        parser.error('mc_kortex is required for --hardware')
     if args.simulator_only and args.cache is None:
         parser.error('--simulator-only requires --cache')
     if args.cache:
@@ -172,9 +225,17 @@ def main():
     if len(os.fsencode(ipc / 'camera.sock.15')) >= 108:
         parser.error('Temporary directory path is too long for live Unix sockets')
     socket = str(ipc / 'camera.sock')
-    gui_socket = ipc / 'mc_rtc'
+    gui_socket = (Path(tempfile.gettempdir()) / 'mc_rtc'
+                  if args.hardware and not mujoco_needed else ipc / 'mc_rtc')
     topic = args.topic or f'/smpl_nlf/run_{ipc_id}/pose'
     env = live_environment(cache, topic, live, gui_socket)
+    env.pop('SMPL_NLF_HARDWARE', None)
+    if args.hardware:
+        try:
+            sample_age = hardware_sample_age(Path(hardware_path).resolve().parent.parent)
+        except (OSError, ValueError, TypeError) as error:
+            parser.error(f'Cannot read hardware tracking timeout: {error}')
+        env['SMPL_LIVE_TIMEOUT_S'] = str(sample_age)
     env.pop('SMPL_STATIONARY_ROBOT', None)
     commands = []
     if not args.simulator_only:
@@ -228,12 +289,27 @@ def main():
         if args.resume_initialization is not None:
             producer.extend(['--live-resume-initialization', str(args.resume_initialization.resolve())])
         commands.append(('producer', producer, live, producer_env))
-    simulator = [str(simulator_path), '--sync', '-f', str(live / 'mc_rtc.yaml'),
-                 '--mujoco-config', str(live / 'mc_mujoco.yaml')]
-    if args.headless or args.simulator_headless:
-        simulator.extend(['--without-visualization', '--without-mc-rtc-gui'])
-    commands.append(('simulator', simulator, live, env))
+    if args.hardware:
+        hardware_env = dict(env, SMPL_NLF_HARDWARE='1', MC_RTC_CONTROLLER_CONFIG=str(live / 'mc_rtc.yaml'))
+        if mujoco_needed:
+            viewer_env = dict(env, MC_RTC_CONTROLLER_CONFIG=str(live / 'viewer.yaml'), SMPL_LIVE_HOLD_FOR_CONTROL='0')
+            viewer = [str(simulator_path), '--without-controller', '--mujoco-config', str(live / 'mc_mujoco.yaml')]
+            commands.append(('viewer', viewer, live, viewer_env))
+        commands.append(('controller', [str(hardware_path)], live, hardware_env))
+    else:
+        simulator = [str(simulator_path), '--sync', '-f', str(live / 'mc_rtc.yaml'),
+                     '--mujoco-config', str(live / 'mc_mujoco.yaml')]
+        if args.headless or args.simulator_headless:
+            simulator.extend(['--without-visualization', '--without-mc-rtc-gui'])
+        commands.append(('simulator', simulator, live, env))
+    if args.hardware and (masks := hardware_cpu_masks()):
+        control_cpus, application_cpus = masks
+        print(f'Hardware controller CPUs: {control_cpus}; camera, producer and viewer CPUs: {application_cpus}', flush=True)
+        commands = [(name, ['taskset', '-c', control_cpus if name == 'controller' else application_cpus, *command],
+                     cwd, child_env) for name, command, cwd, child_env in commands]
     print(f'ROS 2 pose topic: {topic}', flush=True)
+    if args.hardware:
+        print(f'mc_rtc GUI IPC host: {gui_socket}', flush=True)
     if args.dry_run:
         import shlex
         for name, command, cwd, child_env in commands:
@@ -252,6 +328,27 @@ def main():
         profile = yaml.safe_load((CONFIG / 'kinova_live.yaml').read_text())
         profile.update(LogDirectory=str(live))
         profile['GUIServer']['IPC'] = {'Socket': str(gui_socket)}
+        if args.hardware:
+            user_config = yaml.safe_load((Path.home() / '.config/mc_rtc/mc_rtc.yaml').read_text())
+            if 'kinova' not in user_config.get('Kortex', {}):
+                raise RuntimeError('Configure the physical kinova under Kortex.kinova in mc_rtc.yaml first')
+            installed_plugins = (binary.parent if binary else Path(hardware_path).resolve().parent.parent) / 'lib/mc_plugins'
+            plugin_dir = live / 'plugins'
+            plugin_dir.mkdir()
+            (plugin_dir / 'SMPLNLF.so').symlink_to(installed_plugins / 'SMPLNLF.so')
+            profile.update(Timestep=0.001, IncludeHalfSitController=False,
+                           ClearGlobalPluginPath=True, GlobalPluginPaths=[str(plugin_dir)],
+                           Kortex={'kinova': dict(user_config['Kortex']['kinova'], low_level_type='base',
+                                                  init_posture={'on_startup': False})},
+                           robots={'human': {'module': 'SMPLH', 'passive': True}},
+                           SSMPFL={'HumanRobot': 'human'})
+            if 'cyclic_cpu' in user_config['Kortex']:
+                profile['Kortex']['cyclic_cpu'] = user_config['Kortex']['cyclic_cpu']
+            viewer_profile = dict(LoadUserConfiguration=False, MainRobot='Kinova', Enabled='Posture',
+                                  Timestep=0.001, IncludeHalfSitController=False, Log=False,
+                                  Plugins=['SMPLNLF'], ClearGlobalPluginPath=True,
+                                  GlobalPluginPaths=[str(plugin_dir)], GUIServer={'Enable': False})
+            (live / 'viewer.yaml').write_text(yaml.safe_dump(viewer_profile))
         (live / 'mc_rtc.yaml').write_text(yaml.safe_dump(profile))
         shutil.copyfile(CONFIG / 'mujoco_live.yaml', live / 'mc_mujoco.yaml')
         if not args.simulator_only:
@@ -295,13 +392,18 @@ def main():
                 else:
                     raise RuntimeError(f'Camera failed to start after 3 attempts; check {live / "camera.log"}')
                 continue
+            if name == 'controller' and args.hardware and not args.simulator_only:
+                if args.init_mode == 'legacy':
+                    print('Stand in view for person detection, then move naturally.', flush=True)
+                elif args.resume_initialization is None:
+                    print('Hold a T-pose for initialization, then move naturally.', flush=True)
             log = (live / (name + '.log')).open('w')
             logs.append(log)
             process = subprocess.Popen(command, cwd=cwd, env=child_env, stdout=log,
                                        stderr=subprocess.STDOUT, start_new_session=True)
             processes.append(process)
             print(f'{name}: PID {process.pid}; log: {live / (name + ".log")}', flush=True)
-        if not args.simulator_only:
+        if not args.simulator_only and not args.hardware:
             if args.init_mode == 'legacy':
                 print('Stand in view for person detection, then move naturally.', flush=True)
             elif args.resume_initialization is None:

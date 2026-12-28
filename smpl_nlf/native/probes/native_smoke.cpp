@@ -46,6 +46,22 @@ int main(int argc, char ** argv)
         if(data->qpos[model->jnt_qposadr[id]] != 0) throw std::runtime_error("Kinova moved");
       }
     }
+    // A filtered free-root pose must be transformed by the same scene
+    // placement as a raw pose, including both translation and rotation.
+    const int surface = mj_name2id(model, mjOBJ_GEOM, "smplh_surface");
+    const int body = model->geom_bodyid[surface];
+    const double half = std::sqrt(.5);
+    mjtNum translation[] = {4., 5., 6.};
+    mjtNum rotation[] = {half, 0., 0., half};
+    mju_copy3(model->body_pos + 3*body, translation);
+    mju_copy4(model->body_quat + 4*body, rotation);
+    mjtNum filteredRoot[] = {1., 2., 3., half, half, 0., 0.};
+    bridge.placeRoot(model, filteredRoot);
+    const mjtNum expected[] = {2., 6., 9., .5, .5, .5, .5};
+    for(size_t k = 0; k < 7; ++k)
+      if(std::abs(filteredRoot[k]-expected[k]) > 1e-9)
+        throw std::runtime_error("Filtered root scene placement failed");
+
   }
   catch(const std::exception & e)
   {

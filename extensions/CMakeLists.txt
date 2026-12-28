@@ -24,7 +24,7 @@ if(WITH_SMPL_NLF)
   AddProject(smpl_nlf_plugin
     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../smpl_nlf/plugin"
     CMAKE_ARGS "-DCMAKE_PREFIX_PATH=${CMAKE_INSTALL_PREFIX}"
-    DEPENDS mc_rtc
+    DEPENDS mc_rtc mc_mujoco
     BUILD_ALWAYS ON
     SKIP_SYMBOLIC_LINKS NO_SOURCE_MONITOR)
   add_subdirectory(../smpl_nlf/camera smpl_nlf_camera)

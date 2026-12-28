@@ -6,10 +6,25 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from smpl_nlf.run import live_environment, stage_live_cache
+from smpl_nlf.run import hardware_sample_age, live_environment, stage_live_cache
 
 
 class LiveLauncherContracts(unittest.TestCase):
+    def test_hardware_timeout_uses_controller_configuration(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            installed = root / 'lib/mc_controller/etc'
+            user = root / '.config/mc_rtc/controllers'
+            installed.mkdir(parents=True)
+            user.mkdir(parents=True)
+            name = 'KinovaPositionSSMPFLController.yaml'
+            (installed / name).write_text('SSMPFL: {MaxSampleAgeSeconds: 0.25}')
+            with patch('pathlib.Path.home', return_value=root):
+                self.assertEqual(hardware_sample_age(root), 0.25)
+                (user / name).write_text('SSMPFL: {MaxSampleAgeSeconds: 5}')
+                self.assertEqual(hardware_sample_age(root), 5.0)
+
     def test_launcher_overrides_inherited_held_pose_policy(self):
         from unittest.mock import patch
         with patch.dict('os.environ', {'SMPL_LIVE_HOLD_FOR_CONTROL': '1',

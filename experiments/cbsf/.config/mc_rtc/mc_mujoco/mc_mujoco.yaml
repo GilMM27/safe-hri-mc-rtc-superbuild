@@ -1,0 +1,9 @@
+objects: {}
+camera:
+  lookat: [0.3, 0.0, 0.35]
+  distance: 1.5
+  azimuth: -120
+  elevation: -25
+visualize:
+  visuals: true
+  collisions: false

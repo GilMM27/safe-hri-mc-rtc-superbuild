@@ -22,7 +22,7 @@ configure_file(
   @ONLY
 )
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/ground.yaml"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}/share/mc_mujoco")
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/share/mc_mujoco/kinova")
 install(FILES "${CMAKE_CURRENT_LIST_DIR}/kinova_table.xml"
   DESTINATION "${KINOVA_MJ_DESCRIPTION_DESTINATION}")
 

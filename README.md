@@ -199,3 +199,5 @@ The `WITH_H1` option in `mc_superbuild_config` adds all four modules at once —
 Since this repository is a fork of [mc-rtc-superbuild](https://github.com/mc-rtc/mc-rtc-superbuild), if you run into installation issues we recommend addressing them directly on the original repo. Likewise, since the superbuild is just a collection of CMake files, issues with a specific project are best reported directly on that project's repo.
 
 The main useful way to contribute to this repo specifically is by improving this installation guide (this README) if you spot any issues.
+
+See the [CBSF-75 simulation experiment](experiments/cbsf/README.md) for single-region Kinova impacts and force comparison.
