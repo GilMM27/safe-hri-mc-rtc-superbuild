@@ -1,0 +1,10 @@
+{
+  "driver_config": {
+    "product_name": "BFT-SENS-ECAT-M8",
+    "serial_number": "",
+    "communication_interface_name": "CANopen_over_EtherCAT_gen0",
+    "communication_interface_params": {"network_interface": ""},
+    "sensor_operation_params": {"sinc_length": 51},
+    "driver_operation_params": {"transform_imu_to_wrench_frame": false}
+  }
+}
