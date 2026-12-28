@@ -63,6 +63,8 @@ source ../src/catkin_data_ws/install/setup.bash
 
 The Bota driver's current URDF directory layout requires the accompanying changes in the `mc_robot_tools` dependency checkout. The controller checkout contains the Bota plugin and hardware trial implementation.
 
+If `KinovaBota` fails to load ("No loadable robot with module KinovaBota"), mc_kinova was configured before mc_robot_tools was installed: it detects mc_robot_tools optionally at configure time and otherwise builds without the attached-tool variants. Reconfigure and rebuild mc_kinova so its configure log reports "mc_robot_tools found".
+
 ### Register the fixture and acquisition settings
 
 Copy [bota.example.json](bota.example.json) and [hardware.example.yaml](hardware.example.yaml) to local configuration files outside the repository. The annotated example explains every field and gives conservative first-trial starting points; the launcher refuses to start while any required value is still null.
