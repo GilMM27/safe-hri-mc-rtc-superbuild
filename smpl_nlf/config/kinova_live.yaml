@@ -15,6 +15,7 @@ robots:
 SSMPFL:
   HumanRobot: human
   TrackingStatusKey: HumanTracking::human
+  PauseOnTrackingLoss: false
   HumanKalmanFilter:
     Enabled: true
     RootPositionStdM: 0.02

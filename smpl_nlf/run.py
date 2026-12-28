@@ -1,5 +1,6 @@
-"""Run the persistent live camera, articulated human tracker, and Kinova SSM/PFL simulator."""
+"""Run live articulated human tracking with Kinova SSM/PFL simulation or hardware."""
 import argparse
+import copy
 import json
 import os
 from pathlib import Path
@@ -59,6 +60,29 @@ def live_environment(topic, gui_socket):
     return env
 
 
+def hardware_configuration():
+    """Read Kortex settings without inheriting unrelated global controller settings."""
+    import yaml
+
+    root = Path.home() / '.config/mc_rtc'
+    path = root / 'mc_rtc.conf'
+    if not path.is_file():
+        path = root / 'mc_rtc.yaml'
+    config = yaml.safe_load(path.read_text()) or {}
+    kortex = copy.deepcopy(config.get('Kortex', {}))
+    if not isinstance(kortex, dict):
+        raise ValueError('Kortex must be a mapping')
+    kinova = kortex.get('kinova', {})
+    defaults = kortex.get('default', {})
+    if not isinstance(kinova, dict) or not isinstance(defaults, dict):
+        raise ValueError('Kortex.kinova and Kortex.default must be mappings')
+    if not kinova.get('ip', defaults.get('ip', kortex.get('ip'))):
+        raise ValueError('Configure the physical Kinova IP under Kortex.kinova or Kortex.default')
+    kortex['kinova'] = dict(kinova, low_level_type='base',
+                            init_posture=dict(kinova.get('init_posture', {}), on_startup=False))
+    return kortex
+
+
 def load_live_profile(controller_directory=None, initialize=False):
     """Load the shipped defaults and the local NLF region configuration."""
     import yaml
@@ -91,12 +115,26 @@ def load_live_profile(controller_directory=None, initialize=False):
     return profile
 
 
+def hardware_profiles(profile, prefix, live, kortex):
+    """Use one controller for filtering and control; the viewer only mirrors it."""
+    viewer = copy.deepcopy(profile)
+    viewer.update(Plugins=[], ClearGlobalPluginPath=True, GlobalPluginPaths=[],
+                  IncludeHalfSitController=False, Log=False, GUIServer={'Enable': False})
+    plugin_dir = live / 'plugins'
+    plugin_dir.mkdir()
+    (plugin_dir / 'SMPLNLF.so').symlink_to(prefix / 'lib/mc_plugins/SMPLNLF.so')
+    profile.update(Timestep=0.001, IncludeHalfSitController=False, ClearGlobalPluginPath=True,
+                   GlobalPluginPaths=[str(plugin_dir)], Kortex=kortex)
+    return viewer
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--hardware', action='store_true', help='Use mc_kortex for the physical Kinova')
     parser.add_argument('--simulator-only', action='store_true', help='Use an already running producer')
     parser.add_argument('--dry-run', action='store_true', help='Print commands without starting processes')
     parser.add_argument('--headless', action='store_true')
+    parser.add_argument('--no-mujoco', action='store_true', help='Skip the hardware MuJoCo viewer')
     parser.add_argument('--simulator-headless', action='store_true',
                         help='Disable simulator visualization')
     parser.add_argument('--max-frames', type=int, help='Stop after this many processed frames')
@@ -117,8 +155,9 @@ def main():
     parser.add_argument('--camera-streamer', type=Path, help='Streamer built for the camera profile resolution')
     parser.add_argument('--producer-python', type=Path, help='Python interpreter with PANORAMICS dependencies')
     args = parser.parse_args()
-    if args.hardware:
-        parser.error('Direct NLF human tracking currently requires desktop simulation')
+    if args.no_mujoco and not args.hardware:
+        parser.error('--no-mujoco requires --hardware')
+    mujoco_needed = not args.hardware or not (args.headless or args.simulator_headless or args.no_mujoco)
     if args.init_mode == 'legacy' and args.resume_initialization is not None:
         parser.error('--resume-initialization requires --init-mode so3')
     apply_local_config(parser, args)
@@ -127,9 +166,19 @@ def main():
     camera_path = binary / 'insta360_streamer' if binary else shutil.which('insta360_streamer')
     if args.camera_streamer is not None:
         camera_path = args.camera_streamer.resolve()
-    if not simulator_path or not Path(simulator_path).is_file():
+    if mujoco_needed and (not simulator_path or not Path(simulator_path).is_file()):
         parser.error('mc_mujoco is required in --prefix/bin or PATH')
-    prefix = Path(simulator_path).absolute().parent.parent
+    hardware_path = binary / 'mc_kortex' if binary else shutil.which('mc_kortex')
+    if args.hardware and (not hardware_path or not Path(hardware_path).is_file()):
+        parser.error('mc_kortex is required for --hardware')
+    prefix = Path(hardware_path if args.hardware else simulator_path).absolute().parent.parent
+    if args.hardware:
+        if not (prefix / 'lib/mc_plugins/SMPLNLF.so').is_file():
+            parser.error('SMPLNLF plugin is required for hardware tracking')
+        try:
+            kortex = hardware_configuration()
+        except (OSError, ValueError, TypeError) as error:
+            parser.error(f'Cannot read Kortex configuration: {error}')
     description = (prefix / 'share/human_description').resolve()
     human_urdf = description / 'urdf/human.urdf'
     if not human_urdf.is_file():
@@ -174,7 +223,8 @@ def main():
     if len(os.fsencode(ipc / 'camera.sock.15')) >= 108:
         parser.error('Temporary directory path is too long for live Unix sockets')
     socket = str(ipc / 'camera.sock')
-    gui_socket = ipc / 'mc_rtc'
+    gui_socket = (Path(tempfile.gettempdir()) / 'mc_rtc'
+                  if args.hardware and not mujoco_needed else ipc / 'mc_rtc')
     topic = args.topic or f'/nlf/run_{ipc_id}/human_pose'
     env = live_environment(topic, gui_socket)
     python_paths = (str(RESOURCES.parent), env.get('PYTHONPATH'))
@@ -221,18 +271,28 @@ def main():
         if args.resume_initialization is not None:
             producer.extend(['--live-resume-initialization', str(args.resume_initialization.resolve())])
         commands.append(('producer', producer, live, producer_env))
-    simulator = [str(simulator_path), '--sync', '-f', str(live / 'mc_rtc.yaml'),
-                 '--mujoco-config', str(live / 'mc_mujoco.yaml')]
-    if args.headless or args.simulator_headless:
-        simulator.extend(['--without-visualization', '--without-mc-rtc-gui'])
-    commands.append(('simulator', simulator, live, env))
+    if args.hardware:
+        hardware_env = dict(env, MC_RTC_CONTROLLER_CONFIG=str(live / 'mc_rtc.yaml'))
+        if mujoco_needed:
+            viewer_env = dict(env, MC_RTC_CONTROLLER_CONFIG=str(live / 'viewer.yaml'))
+            viewer = [str(simulator_path), '--without-controller', '--mujoco-config', str(live / 'mc_mujoco.yaml')]
+            commands.append(('viewer', viewer, live, viewer_env))
+        commands.append(('controller', [str(hardware_path)], live, hardware_env))
+    else:
+        simulator = [str(simulator_path), '--sync', '-f', str(live / 'mc_rtc.yaml'),
+                     '--mujoco-config', str(live / 'mc_mujoco.yaml')]
+        if args.headless or args.simulator_headless:
+            simulator.extend(['--without-visualization', '--without-mc-rtc-gui'])
+        commands.append(('simulator', simulator, live, env))
     print(f'ROS 2 pose topic: {topic}', flush=True)
+    if args.hardware:
+        print(f'mc_rtc GUI IPC host: {gui_socket}', flush=True)
     if args.dry_run:
         import shlex
         for name, command, cwd, child_env in commands:
             print(name + ': ' + shlex.join(command))
         return 0
-    live.mkdir(parents=True, exist_ok=False)
+    live.mkdir(mode=0o700 if args.hardware else 0o777, parents=True, exist_ok=False)
     ipc.mkdir(mode=0o700)
     processes = []
     logs = []
@@ -252,7 +312,14 @@ def main():
         scene = live / 'human.xml'
         safety = profile['SSMPFL']
         safety['HumanAdditionalConvexes'] = create_human_scene(description, safety['HumanConvexes'], scene)
-        (live / 'mc_rtc.yaml').write_text(yaml.safe_dump(profile))
+        if args.hardware:
+            viewer_profile = hardware_profiles(profile, prefix, live, kortex)
+            if mujoco_needed:
+                (live / 'viewer.yaml').write_text(yaml.safe_dump(viewer_profile))
+        config_path = live / 'mc_rtc.yaml'
+        config_path.write_text(yaml.safe_dump(profile))
+        if args.hardware:
+            config_path.chmod(0o600)
         set_camera_marker(scene, load_placement(args.placement))
         (live / 'mc_mujoco.yaml').write_text(yaml.safe_dump(dict(objects={
             'human_display': dict(xmlModelPath=str(scene), trackedRobot='human')
