@@ -3,7 +3,7 @@ SSMPFL:
   HumanRobot: human
   MaxSampleAgeSeconds: 5
   HumanKalmanFilter:
-    Enabled: false
+    Enabled: true
     RootPositionStdM: 0.02
     JointOrientationStdRad: 0.08
     RootAccelerationNoiseDensity: 0.25

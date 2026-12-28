@@ -19,6 +19,15 @@ other Annex A regions use the quasi-static force and stiffness values from
 The front-neck hull includes the larynx. The feet use a project-specific
 zero-force setting.
 
+The SMPLNLF plugin applies the Kalman filter to the fitted root position,
+orientation and revolute joint angles before updating the robot model.
+The same filtered pose and estimated velocities feed the SCH distance
+queries and the pose feeds the MuJoCo display. The filter updates on
+accepted inputs and holds the last estimate between packets. After a
+tracking timeout, an invalid input or a new session, the next accepted
+input seeds the filter with zero estimated velocity. The noise parameters
+are configurable under `SSMPFL.HumanKalmanFilter` in the desktop profile.
+
 ## Build and launch
 
 ### 1. Prepare Ubuntu and the camera
