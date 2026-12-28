@@ -45,6 +45,9 @@ SensorImpact:
   ContactForceN: null
   ReleaseForceN: null
   MaxForceN: null
+  # Hold indefinitely at the pre-impact point. Approach starts only
+  # after the GUI's "Continue to Approach" button is pressed.
+  PauseBeforeApproach: true
   # Reaction against the approach axis gives a positive normal force.
   # Verify the sign by hand-loading the unloaded, stationary sensor
   # toward the plate before any impact. Flip to -1.0 if it reads negative.

@@ -42,6 +42,8 @@ def controller_profile(path):
     for name in ('FixtureFace', 'FixtureAxis'):
         if len(trial[name]) != 3 or not all(math.isfinite(v) for v in trial[name]):
             raise ValueError(f'SensorImpact.{name} must contain three finite values')
+    if not isinstance(trial.get('PauseBeforeApproach', False), bool):
+        raise ValueError('SensorImpact.PauseBeforeApproach must be a boolean')
     for name in required[2:]:
         if not math.isfinite(trial[name]) or trial[name] < 0:
             raise ValueError(f'SensorImpact.{name} must be finite and nonnegative')
