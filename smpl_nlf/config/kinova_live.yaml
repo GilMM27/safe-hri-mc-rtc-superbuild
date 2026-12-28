@@ -15,6 +15,12 @@ robots:
 SSMPFL:
   HumanRobot: human
   TrackingStatusKey: HumanTracking::human
+  HumanKalmanFilter:
+    Enabled: true
+    RootPositionStdM: 0.02
+    JointOrientationStdRad: 0.08
+    RootAccelerationNoiseDensity: 0.25
+    JointAngularAccelerationNoiseDensity: 4.0
   HumanConvexes:
     face: [ISOFace]
     skull_forehead: [ISOSkull, ISOForehead]

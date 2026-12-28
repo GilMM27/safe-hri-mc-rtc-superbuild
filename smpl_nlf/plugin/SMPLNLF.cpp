@@ -1,4 +1,5 @@
 #include "PoseSubscriber.h"
+#include "ArticulatedKalmanFilter.h"
 
 #include <mc_control/GlobalPlugin.h>
 #include <mc_control/GlobalPluginMacros.h>
@@ -28,6 +29,7 @@ struct SMPLNLF : mc_control::GlobalPlugin
     human_ = static_cast<std::string>(safety("HumanRobot"));
     maxAge_ = safety("MaxSampleAgeSeconds", 0.1);
     if(!std::isfinite(maxAge_) || maxAge_ <= 0) { throw std::invalid_argument("Invalid human tracking timeout"); }
+    kalman_.configure(safety);
     packet_.reset();
     acceptedAt_ = 0;
     haveSequence_ = havePrevious_ = acquired_ = velocityValid_ = false;
@@ -51,7 +53,7 @@ struct SMPLNLF : mc_control::GlobalPlugin
       }
       catch(const std::exception & error)
       {
-        velocityValid_ = false;
+        havePrevious_ = velocityValid_ = false;
         mc_rtc::log::warning("Invalid NLF tracking sample: {}", error.what());
       }
     }
@@ -121,27 +123,6 @@ private:
     const double dt = source - sourceTime_;
     velocityValid_ = sameSession && previousValid && dt > 0 && dt <= maxAge_
                      && received - acceptedAt_ <= maxAge_;
-    auto apply = [&](mc_rbdyn::Robot & robot)
-    {
-      for(auto & joint : robot.alpha()) { std::fill(joint.begin(), joint.end(), 0.); }
-      robot.posW(sva::PTransformd(orientation.toRotationMatrix().transpose(), position));
-      if(velocityValid_)
-      {
-        const Eigen::AngleAxisd delta(previousOrientation_.conjugate() * orientation);
-        const Eigen::Vector3d angular = delta.axis() * delta.angle() / dt;
-        const Eigen::Vector3d linear = orientation.conjugate() * ((position - previousPosition_) / dt);
-        std::copy_n(angular.data(), 3, robot.alpha()[0].begin());
-        std::copy_n(linear.data(), 3, robot.alpha()[0].begin() + 3);
-      }
-      for(const auto & [name, value] : joints)
-      {
-        const auto index = robot.jointIndexByName(name);
-        robot.q()[index][0] = value;
-        if(velocityValid_) { robot.alpha()[index][0] = (value - joints_.at(name)) / dt; }
-      }
-      robot.forwardKinematics();
-      robot.forwardVelocity();
-    };
     if(acquired_)
     {
       for(const auto & [name, value] : joints)
@@ -149,6 +130,56 @@ private:
         if(!joints_.count(name)) { throw std::invalid_argument("Unexpected articulated joint: " + name); }
       }
     }
+
+    Eigen::Vector3d filteredPosition = position;
+    Eigen::Quaterniond filteredOrientation = orientation;
+    Eigen::Vector3d angular = Eigen::Vector3d::Zero(), linear = Eigen::Vector3d::Zero();
+    auto filteredJoints = joints;
+    std::map<std::string, double> jointRates;
+    if(kalman_.enabled())
+    {
+      kalman_.update(position, orientation, joints, dt, velocityValid_);
+      for(const auto & [name, value] : joints)
+      {
+        const auto index = human.jointIndexByName(name);
+        kalman_.limitJoint(name, human.ql()[index][0], human.qu()[index][0]);
+      }
+      filteredPosition = kalman_.position();
+      filteredOrientation = kalman_.orientation();
+      filteredJoints = kalman_.joints();
+      if(velocityValid_)
+      {
+        angular = kalman_.angular();
+        linear = kalman_.linear();
+        jointRates = kalman_.jointRates();
+      }
+    }
+    else if(velocityValid_)
+    {
+      const Eigen::AngleAxisd delta(previousOrientation_.conjugate() * orientation);
+      angular = delta.axis() * delta.angle() / dt;
+      linear = orientation.conjugate() * ((position - previousPosition_) / dt);
+      for(const auto & [name, value] : joints) { jointRates.emplace(name, (value - joints_.at(name)) / dt); }
+    }
+
+    auto apply = [&](mc_rbdyn::Robot & robot)
+    {
+      for(auto & joint : robot.alpha()) { std::fill(joint.begin(), joint.end(), 0.); }
+      robot.posW(sva::PTransformd(filteredOrientation.toRotationMatrix().transpose(), filteredPosition));
+      if(velocityValid_)
+      {
+        std::copy_n(angular.data(), 3, robot.alpha()[0].begin());
+        std::copy_n(linear.data(), 3, robot.alpha()[0].begin() + 3);
+      }
+      for(const auto & [name, value] : filteredJoints)
+      {
+        const auto index = robot.jointIndexByName(name);
+        robot.q()[index][0] = value;
+        if(velocityValid_) { robot.alpha()[index][0] = jointRates.at(name); }
+      }
+      robot.forwardKinematics();
+      robot.forwardVelocity();
+    };
     apply(human);
     apply(ctl.realRobots().robot(human_));
     joints_ = joints;
@@ -159,6 +190,7 @@ private:
     acquired_ = havePrevious_ = true;
   }
 
+  smpl_nlf::ArticulatedKalmanFilter kalman_;
   std::unique_ptr<smpl_nlf::PoseSubscriber> subscriber_;
   smpl_nlf::LatestPacket latest_;
   smpl_nlf::Mailbox packet_;
