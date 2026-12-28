@@ -1,7 +1,23 @@
 # Direct NLF human tracking
 
 The desktop pipeline fits the articulated `human_description` skeleton to NLF
-landmarks and uses its stock convex hulls for SCH distance queries and display.
+landmarks. The desktop launcher clips the stock head and torso convex hulls into
+ISO/TS 15066 body regions, retaining the stock pelvis, limb, wrist, hand and foot
+geometry. It generates the SCH hull files and MuJoCo meshes from the same
+vertices, with both using the parent link collision transform.
+
+Edit the NLF regional force and stiffness parameters under
+`constraints[].Regions` in the `ssmPfl` entry in
+`~/.config/mc_rtc/controllers/KinovaPositionSSMPFLController.yaml`.
+The shipped [kinova_live.yaml](config/kinova_live.yaml) supplies defaults
+for new installations. The local region table replaces the entire default
+table, and the launcher checks it against the hull mapping.
+Face, skull/forehead, front neck and feet have zero PFL allowance and remain in
+the distance constraints with a 0.05 m separation margin. Rear neck and the
+other Annex A regions use the quasi-static force and stiffness values from
+[ISO/TS 15066:2016 Tables A.2 and A.3](https://www.diag.uniroma1.it/~deluca/pHRI_elective/ISO_TS_15066_2016_en.pdf#page=30).
+The front-neck hull includes the larynx. The feet use a project-specific
+zero-force setting.
 
 ## Build and launch
 
@@ -109,8 +125,9 @@ body proportions and skips surface reconstruction.
 The tracking worker estimates the floating base and articulated joints from
 the NLF positions and their uncertainties. The mc_rtc plugin applies the poses,
 calculates velocity from source timestamps, and publishes tracking freshness.
-The Kinova controller maps each SSM+PFL region to one or more stock hulls
-and uses the closest SCH result. MuJoCo displays those same hulls.
+The Kinova controller maps each SSM+PFL region to its hulls and uses the
+closest SCH result. MuJoCo displays those same hulls.
+
 Desktop simulation is the supported launch target for this path.
 
 ## Replay recorded landmarks

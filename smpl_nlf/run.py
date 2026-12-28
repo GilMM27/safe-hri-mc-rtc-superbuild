@@ -59,6 +59,38 @@ def live_environment(topic, gui_socket):
     return env
 
 
+def load_live_profile(controller_directory=None, initialize=False):
+    """Load the shipped defaults and the local NLF region configuration."""
+    import yaml
+
+    profile = yaml.safe_load((CONFIG / 'kinova_live.yaml').read_text())
+    directory = controller_directory or Path.home() / '.config/mc_rtc/controllers'
+    for suffix in ('.conf', '.yaml', '.yml'):
+        path = directory / ('KinovaPositionSSMPFLController' + suffix)
+        if path.is_file():
+            local = yaml.safe_load(path.read_text()) or {}
+            if 'constraints' in local:
+                profile['constraints'] = local['constraints']
+            elif initialize:
+                raise ValueError(f'Add the ssmPfl constraint table from kinova_live.yaml to {path}')
+            if 'HumanConvexes' in local.get('SSMPFL', {}):
+                profile['SSMPFL']['HumanConvexes'] = local['SSMPFL']['HumanConvexes']
+            break
+    else:
+        if initialize:
+            directory.mkdir(parents=True, exist_ok=True)
+            path = directory / 'KinovaPositionSSMPFLController.yaml'
+            with path.open('x') as stream:
+                yaml.safe_dump({'constraints': profile['constraints']}, stream)
+    safety = profile['SSMPFL']
+    constraints = [entry for entry in profile['constraints'] if entry.get('type') == 'ssmPfl']
+    if len(constraints) != 1 or set(constraints[0].get('Regions', {})) != set(safety['HumanConvexes']):
+        raise ValueError('Every configured human region requires a parameter row and hull mapping')
+    if any(not names for names in safety['HumanConvexes'].values()):
+        raise ValueError('Every configured human region requires at least one hull')
+    return profile
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--hardware', action='store_true', help='Use mc_kortex for the physical Kinova')
@@ -210,16 +242,17 @@ def main():
     try:
         import yaml
 
-        profile = yaml.safe_load((CONFIG / 'kinova_live.yaml').read_text())
+        profile = load_live_profile(initialize=True)
         profile.update(LogDirectory=str(live))
         profile['GUIServer']['IPC'] = {'Socket': str(gui_socket)}
         from .human_scene import create_human_scene
         from .placement import load_placement
         from .scene import set_camera_marker
 
-        (live / 'mc_rtc.yaml').write_text(yaml.safe_dump(profile))
         scene = live / 'human.xml'
-        create_human_scene(description, profile['SSMPFL']['HumanConvexes'], scene)
+        safety = profile['SSMPFL']
+        safety['HumanAdditionalConvexes'] = create_human_scene(description, safety['HumanConvexes'], scene)
+        (live / 'mc_rtc.yaml').write_text(yaml.safe_dump(profile))
         set_camera_marker(scene, load_placement(args.placement))
         (live / 'mc_mujoco.yaml').write_text(yaml.safe_dump(dict(objects={
             'human_display': dict(xmlModelPath=str(scene), trackedRobot='human')
