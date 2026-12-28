@@ -17,8 +17,8 @@ namespace smpl_nlf
 using Packet = std::vector<uint8_t>;
 using Mailbox = std::shared_ptr<const Packet>;
 using LatestPacket = std::function<Mailbox()>;
-constexpr auto datastoreKey = "SMPLNLF::LatestPacket";
-constexpr size_t packetSize = 112 + (99 + 6890 * 3) * sizeof(float);
+
+constexpr size_t maxPacketSize = 8192;
 
 class PoseSubscriber
 {
@@ -27,11 +27,11 @@ public:
   {
     context_->init(0, nullptr);
     node_ = std::make_shared<rclcpp::Node>(
-        "smpl_nlf_ingest", rclcpp::NodeOptions().context(context_).enable_rosout(false));
+        "nlf_human_ingest", rclcpp::NodeOptions().context(context_).enable_rosout(false));
     subscription_ = node_->create_subscription<std_msgs::msg::UInt8MultiArray>(
         topic, rclcpp::SensorDataQoS().keep_last(1),
         [mailbox = mailbox_](std_msgs::msg::UInt8MultiArray::ConstSharedPtr message) {
-          if(message->data.size() == packetSize)
+          if(!message->data.empty() && message->data.size() <= maxPacketSize)
           {
             auto packet = Mailbox(message, &message->data);
             std::atomic_store(mailbox.get(), std::move(packet));
@@ -53,7 +53,7 @@ public:
   {
     stop_ = true;
     if(worker_.joinable()) { worker_.join(); }
-    context_->shutdown("SMPL subscriber closed");
+    context_->shutdown("Human pose subscriber closed");
   }
 
   LatestPacket latestPacket() const

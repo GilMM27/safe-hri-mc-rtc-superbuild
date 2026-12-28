@@ -1,4 +1,4 @@
-"""ROS 2 publisher for the live SMPL pose stream."""
+"""ROS 2 publisher for the live articulated human pose stream."""
 
 from array import array
 
@@ -13,7 +13,7 @@ class PosePublisher:
         self.context = Context()
         rclpy.init(context=self.context)
         try:
-            self.node = rclpy.create_node('smpl_nlf_fitter', context=self.context)
+            self.node = rclpy.create_node('nlf_human_fitter', context=self.context)
             self.publisher = self.node.create_publisher(
                 UInt8MultiArray, topic,
                 QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,

@@ -10,7 +10,59 @@ GUIServer:
   Timestep: 0.05
 robots:
   human:
-    module: SMPLH
+    module: human
     passive: true
 SSMPFL:
   HumanRobot: human
+  TrackingStatusKey: HumanTracking::human
+  HumanConvexes:
+    face: [ISOFace]
+    skull_forehead: [ISOSkull, ISOForehead]
+    front_neck: [ISOFrontNeckBase, ISOFrontNeckHead]
+    rear_neck: [ISORearNeckBase, ISORearNeckHead]
+    chest: [ISOChest]
+    abdomen: [ISOAbdomen]
+    back_shoulders: [ISOBack, ISOLeftShoulder, ISORightShoulder]
+    pelvis: [HipsLink]
+    left_upper_arm: [LArmLink, LElbowLink]
+    left_forearm: [LForearmLink, LWrist]
+    left_hand: [LHandLink]
+    right_upper_arm: [RArmLink, RElbowLink]
+    right_forearm: [RForearmLink, RWrist]
+    right_hand: [RHandLink]
+    left_thigh: [LLegLink]
+    left_lower_leg: [LShinLink]
+    left_foot: [LAnkleLink]
+    right_thigh: [RLegLink]
+    right_lower_leg: [RShinLink]
+    right_foot: [RAnkleLink]
+constraints:
+  - type: ssmPfl
+    Links: [joint_1, joint_2, joint_3, joint_4, joint_5, joint_6, joint_7]
+    StoppingTimeSeconds: 0.5
+    MassFormulation: directional
+    MinDirectionalInverseMass: 1.0e-12
+    MinMassEigenvalue: 1.0e-9
+    # ISO/TS 15066:2016 Annex A, Tables A.2 and A.3. The margin is a desktop setting.
+    # Feet use zero allowance and a positive placeholder stiffness.
+    Regions:
+      face: {ForceMaxN: 0.0, StiffnessNPerM: 75000.0, DistanceMarginM: 0.05}
+      skull_forehead: {ForceMaxN: 0.0, StiffnessNPerM: 150000.0, DistanceMarginM: 0.05}
+      front_neck: {ForceMaxN: 0.0, StiffnessNPerM: 50000.0, DistanceMarginM: 0.05}
+      rear_neck: {ForceMaxN: 150.0, StiffnessNPerM: 50000.0, DistanceMarginM: 0.05}
+      chest: {ForceMaxN: 140.0, StiffnessNPerM: 25000.0, DistanceMarginM: 0.05}
+      abdomen: {ForceMaxN: 110.0, StiffnessNPerM: 10000.0, DistanceMarginM: 0.05}
+      back_shoulders: {ForceMaxN: 210.0, StiffnessNPerM: 35000.0, DistanceMarginM: 0.05}
+      pelvis: {ForceMaxN: 180.0, StiffnessNPerM: 25000.0, DistanceMarginM: 0.05}
+      left_upper_arm: {ForceMaxN: 150.0, StiffnessNPerM: 30000.0, DistanceMarginM: 0.05}
+      left_forearm: {ForceMaxN: 160.0, StiffnessNPerM: 40000.0, DistanceMarginM: 0.05}
+      left_hand: {ForceMaxN: 140.0, StiffnessNPerM: 75000.0, DistanceMarginM: 0.05}
+      left_thigh: {ForceMaxN: 220.0, StiffnessNPerM: 50000.0, DistanceMarginM: 0.05}
+      left_lower_leg: {ForceMaxN: 130.0, StiffnessNPerM: 60000.0, DistanceMarginM: 0.05}
+      left_foot: {ForceMaxN: 0.0, StiffnessNPerM: 60000.0, DistanceMarginM: 0.05}
+      right_upper_arm: {ForceMaxN: 150.0, StiffnessNPerM: 30000.0, DistanceMarginM: 0.05}
+      right_forearm: {ForceMaxN: 160.0, StiffnessNPerM: 40000.0, DistanceMarginM: 0.05}
+      right_hand: {ForceMaxN: 140.0, StiffnessNPerM: 75000.0, DistanceMarginM: 0.05}
+      right_thigh: {ForceMaxN: 220.0, StiffnessNPerM: 50000.0, DistanceMarginM: 0.05}
+      right_lower_leg: {ForceMaxN: 130.0, StiffnessNPerM: 60000.0, DistanceMarginM: 0.05}
+      right_foot: {ForceMaxN: 0.0, StiffnessNPerM: 60000.0, DistanceMarginM: 0.05}

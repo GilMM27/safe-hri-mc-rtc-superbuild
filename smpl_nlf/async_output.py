@@ -1,4 +1,4 @@
-"""Bounded background recording for the live dense PANORAMICS runner."""
+"""Bounded background recording for the live PANORAMICS runner."""
 import copy
 import queue
 import threading
@@ -15,7 +15,7 @@ class AsyncV2OutputWriter(V2OutputWriter):
         self._pending = queue.Queue(maxsize=8)
         self._failure = None
         self._closed = False
-        self._worker = threading.Thread(target=self._write_pending, name='smpl-dense-recorder', daemon=True)
+        self._worker = threading.Thread(target=self._write_pending, name='nlf-recorder', daemon=True)
         self._worker.start()
 
     def _write_pending(self):

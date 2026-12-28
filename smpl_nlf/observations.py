@@ -5,7 +5,7 @@ DENSE_KEYS = ('smpl_vertices_camera_m', 'smpl_vertices_uncertainty',
               'smpl_joints_camera_m', 'smpl_joints_uncertainty')
 
 
-def dense_runtime(base, regressor, input_value_range=None):
+def dense_runtime(base, regressor, input_value_range=None, *, landmarks_only=False):
     class DenseSMPLRuntime(base):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
@@ -20,11 +20,13 @@ def dense_runtime(base, regressor, input_value_range=None):
             if canonical.shape != (6890,3) or regressor.shape != (24,6890):
                 raise ValueError('Unsupported canonical SMPL query dimensions')
             self.tracking_count = len(groups[0][1])
-            return ((groups[0][0], np.concatenate((groups[0][1], canonical, regressor@canonical))),)
+            queries = (groups[0][1], regressor @ canonical) if landmarks_only else (
+                groups[0][1], canonical, regressor @ canonical)
+            return ((groups[0][0], np.concatenate(queries)),)
 
         def marker_only_prediction_specs(self, additional_groups):
-            return (*super().marker_only_prediction_specs(additional_groups),
-                    ('smpl_vertices',6890), ('smpl_joints',24))
+            dense = () if landmarks_only else (('smpl_vertices', 6890),)
+            return (*super().marker_only_prediction_specs(additional_groups), *dense, ('smpl_joints', 24))
 
         def infer(self, *args, **kwargs):
             result, timing = super().infer(*args, **kwargs)
@@ -35,10 +37,12 @@ def dense_runtime(base, regressor, input_value_range=None):
                 key = packed+suffix
                 values = np.asarray(result[key] if key in result else result[source])
                 start = self.tracking_count
-                if len(values) != start+6890+24:
+                joint_start = start if landmarks_only else start + 6890
+                if len(values) != joint_start + 24:
                     raise ValueError('Dense query output length mismatch')
-                result['smpl_vertices'+suffix] = values[start:start+6890].copy()
-                result['smpl_joints'+suffix] = values[start+6890:].copy()
+                if not landmarks_only:
+                    result['smpl_vertices'+suffix] = values[start:joint_start].copy()
+                result['smpl_joints'+suffix] = values[joint_start:].copy()
                 if self.vertex_count == 0:
                     result[source] = values[:start].copy()
             return result, timing

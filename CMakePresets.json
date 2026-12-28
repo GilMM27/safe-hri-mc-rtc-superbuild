@@ -44,14 +44,13 @@
         },
         {
             "name": "smpl-nlf",
-            "displayName": "Native SMPL/NLF",
+            "displayName": "Desktop NLF human tracking",
             "inherits": [
                 "relwithdebinfo-notests"
             ],
             "cacheVariables": {
                 "WITH_SMPL_NLF": "ON",
                 "WITH_Kinova": "ON",
-                "WITH_SMPLH_PLAYBACK": "ON",
                 "WITH_ROS_SUPPORT": "ON"
             }
         }
