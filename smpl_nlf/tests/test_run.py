@@ -87,6 +87,7 @@ class LiveLauncherContracts(unittest.TestCase):
             self.assertEqual(profile['Timestep'], .001)
             self.assertFalse(profile['IncludeHalfSitController'])
             self.assertFalse(profile['SSMPFL']['PauseOnTrackingLoss'])
+            self.assertEqual(profile['SSMPFL']['PauseOnTrackingLoss'], viewer['SSMPFL']['PauseOnTrackingLoss'])
             self.assertTrue(profile['SSMPFL']['HumanKalmanFilter']['Enabled'])
             self.assertEqual(profile['SSMPFL']['HumanAdditionalConvexes'],
                              viewer['SSMPFL']['HumanAdditionalConvexes'])
@@ -96,6 +97,16 @@ class LiveLauncherContracts(unittest.TestCase):
             self.assertFalse(viewer['GUIServer']['Enable'])
             self.assertNotIn('Kortex', viewer)
             self.assertTrue((root / 'plugins/SMPLNLF.so').is_symlink())
+
+    def test_hardware_profiles_preserve_shared_tracking_loss_policy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            profile = load_live_profile(root)
+            self.assertFalse(profile['SSMPFL']['PauseOnTrackingLoss'])
+            profile['SSMPFL']['PauseOnTrackingLoss'] = True
+            viewer = hardware_profiles(profile, root, root, {'kinova': {'ip': 'test-address'}})
+            self.assertTrue(profile['SSMPFL']['PauseOnTrackingLoss'])
+            self.assertTrue(viewer['SSMPFL']['PauseOnTrackingLoss'])
 
     def test_local_region_parameters_replace_defaults(self):
         with tempfile.TemporaryDirectory() as folder:

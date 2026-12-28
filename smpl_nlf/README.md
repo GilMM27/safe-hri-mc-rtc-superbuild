@@ -151,9 +151,9 @@ The launcher uses the existing Kortex settings in
 mirrors the measured Kinova and the filtered human from the hardware
 controller. Use `--no-mujoco` or `--headless` to skip the viewer.
 
-Hardware mode permits position control before human acquisition. After
-acquisition the SSM+PFL rows use the last filtered pose for up to
-`SSMPFL.MaxSampleAgeSeconds`. The hardware profile sets
+The shared desktop and hardware profile permits position control before human
+acquisition. After acquisition the SSM+PFL rows use the last filtered pose for
+up to `SSMPFL.MaxSampleAgeSeconds`. The shared profile sets
 `SSMPFL.PauseOnTrackingLoss: false`, so the controller clears the expired
 human rows and continues position control after the timeout. The viewer
 retains the last pose. Valid tracking reactivates the rows automatically.

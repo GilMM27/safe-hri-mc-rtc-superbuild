@@ -151,7 +151,6 @@ def hardware_profiles(profile, prefix, live, kortex):
     (plugin_dir / 'SMPLNLF.so').symlink_to(prefix / 'lib/mc_plugins/SMPLNLF.so')
     profile.update(Timestep=0.001, IncludeHalfSitController=False, ClearGlobalPluginPath=True,
                    GlobalPluginPaths=[str(plugin_dir)], Kortex=kortex)
-    profile['SSMPFL']['PauseOnTrackingLoss'] = False
     return viewer
 
 
