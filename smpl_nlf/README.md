@@ -137,7 +137,28 @@ calculates velocity from source timestamps, and publishes tracking freshness.
 The Kinova controller maps each SSM+PFL region to its hulls and uses the
 closest SCH result. MuJoCo displays those same hulls.
 
-Desktop simulation is the supported launch target for this path.
+## Physical Kinova
+
+Use the same camera and placement configuration with the hardware flag.
+
+```sh
+smpl-nlf-live --hardware --panoramics-root "$PANORAMICS_ROOT" --placement /path/to/placement.json
+```
+
+The launcher uses the existing Kortex settings in
+`~/.config/mc_rtc/mc_rtc.yaml` (or `mc_rtc.conf`) and starts mc_kortex at
+1 kHz with startup posture motion disabled. The optional MuJoCo viewer
+mirrors the measured Kinova and the filtered human from the hardware
+controller. Use `--no-mujoco` or `--headless` to skip the viewer.
+
+Hardware mode permits position control before human acquisition. After
+acquisition the SSM+PFL rows use the last filtered pose for up to
+`SSMPFL.MaxSampleAgeSeconds`. The hardware profile sets
+`SSMPFL.PauseOnTrackingLoss: false`, so the controller clears the expired
+human rows and continues position control after the timeout. The viewer
+retains the last pose. Valid tracking reactivates the rows automatically.
+With this setting, expired human tracking provides no human separation
+constraints.
 
 ## Replay recorded landmarks
 

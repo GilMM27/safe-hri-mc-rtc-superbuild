@@ -9,7 +9,7 @@ import yaml
 from scipy.spatial import ConvexHull
 
 from smpl_nlf.human_scene import REGION_HULLS, clip_hull, create_human_scene, read_hull, write_sch_hull
-from smpl_nlf.run import live_environment, load_live_profile
+from smpl_nlf.run import hardware_profiles, live_environment, load_live_profile
 
 
 class LiveLauncherContracts(unittest.TestCase):
@@ -75,6 +75,27 @@ class LiveLauncherContracts(unittest.TestCase):
             sch = read_hull(Path(additional['ISOFace']['File']))
             mesh = ET.parse(scene).find('./asset/mesh')
             np.testing.assert_array_equal(sch, np.fromstring(mesh.get('vertex'), sep=' ').reshape(-1, 3))
+
+    def test_hardware_and_viewer_share_hulls_without_a_second_filter(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            profile = yaml.safe_load((Path(__file__).parents[1] / 'config/kinova_live.yaml').read_text())
+            profile['SSMPFL']['HumanAdditionalConvexes'] = {
+                'ISOFace': {'Body': 'HeadLink', 'File': '/test/face-ch.txt'}
+            }
+            viewer = hardware_profiles(profile, root, root, {'kinova': {'ip': 'test-address'}})
+            self.assertEqual(profile['Timestep'], .001)
+            self.assertFalse(profile['IncludeHalfSitController'])
+            self.assertFalse(profile['SSMPFL']['PauseOnTrackingLoss'])
+            self.assertTrue(profile['SSMPFL']['HumanKalmanFilter']['Enabled'])
+            self.assertEqual(profile['SSMPFL']['HumanAdditionalConvexes'],
+                             viewer['SSMPFL']['HumanAdditionalConvexes'])
+            self.assertEqual(profile['constraints'][0]['Regions'],
+                             viewer['constraints'][0]['Regions'])
+            self.assertEqual(viewer['Plugins'], [])
+            self.assertFalse(viewer['GUIServer']['Enable'])
+            self.assertNotIn('Kortex', viewer)
+            self.assertTrue((root / 'plugins/SMPLNLF.so').is_symlink())
 
     def test_local_region_parameters_replace_defaults(self):
         with tempfile.TemporaryDirectory() as folder:

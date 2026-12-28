@@ -3,6 +3,7 @@
 
 #include <mc_control/GlobalPlugin.h>
 #include <mc_control/GlobalPluginMacros.h>
+#include <mc_rtc/gui/Robot.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -30,9 +31,11 @@ struct SMPLNLF : mc_control::GlobalPlugin
     maxAge_ = safety("MaxSampleAgeSeconds", 0.1);
     if(!std::isfinite(maxAge_) || maxAge_ <= 0) { throw std::invalid_argument("Invalid human tracking timeout"); }
     kalman_.configure(safety);
+    pauseOnTrackingLoss_ = safety("PauseOnTrackingLoss", true);
     packet_.reset();
     acceptedAt_ = 0;
     haveSequence_ = havePrevious_ = acquired_ = velocityValid_ = false;
+    controller.controller().gui()->removeElement({"MeasuredRobots"}, human_);
     auto & store = controller.controller().datastore();
     key_ = safety("TrackingStatusKey", "HumanTracking::" + human_);
     if(!store.has(key_)) { store.make<mc_rtc::Configuration>(key_); }
@@ -74,7 +77,7 @@ private:
     const bool fresh = acquired_ && age <= maxAge_;
     mc_rtc::Configuration status;
     status.add("acquired", acquired_);
-    status.add("requiresFresh", acquired_);
+    status.add("requiresFresh", acquired_ && pauseOnTrackingLoss_);
     status.add("fresh", fresh);
     status.add("age", age);
     status.add("velocityValid", fresh && velocityValid_);
@@ -182,6 +185,13 @@ private:
     };
     apply(human);
     apply(ctl.realRobots().robot(human_));
+    if(!acquired_)
+    {
+      ctl.gui()->addElement({"MeasuredRobots"}, mc_rtc::gui::Robot(human_, [&ctl, name = human_]() -> const mc_rbdyn::Robot &
+      {
+        return ctl.realRobots().robot(name);
+      }));
+    }
     joints_ = joints;
     previousPosition_ = position;
     previousOrientation_ = orientation;
@@ -200,6 +210,7 @@ private:
   Eigen::Quaterniond previousOrientation_ = Eigen::Quaterniond::Identity();
   uint64_t session_ = 0, sequence_ = 0;
   double sourceTime_ = 0, acceptedAt_ = 0, maxAge_ = 0;
+  bool pauseOnTrackingLoss_ = true;
   bool haveSequence_ = false, havePrevious_ = false, acquired_ = false, velocityValid_ = false;
 };
 }
